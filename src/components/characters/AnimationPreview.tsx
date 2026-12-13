@@ -1,0 +1,135 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Canvas, useFrame } from '@react-three/fiber';
+import { OrbitControls, useGLTF } from '@react-three/drei';
+import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { AnimationMixer, AnimationClip, Box3, Vector3, type Object3D } from 'three';
+import { checkClipAgainstSkeleton, type BindingCheck } from '@/lib/animationBinding';
+
+export type AnimationPreviewRequest = {
+  url: string | null;
+  blob: Blob | null;
+  slotId: string | null;
+  token: number;
+};
+
+function loadClipFromBlob(blob: Blob): Promise<AnimationClip> {
+  return new Promise((resolve, reject) => {
+    const temporaryUrl = URL.createObjectURL(blob);
+    const loader = new GLTFLoader();
+    loader.load(
+      temporaryUrl,
+      (gltf) => {
+        URL.revokeObjectURL(temporaryUrl);
+        if (gltf.animations.length === 0) {
+          reject(new Error('File không chứa hoạt ảnh nào.'));
+          return;
+        }
+        resolve(gltf.animations[0]);
+      },
+      undefined,
+      (error: unknown) => {
+        URL.revokeObjectURL(temporaryUrl);
+        reject(new Error(error instanceof Error ? error.message : 'Không đọc được file hoạt ảnh.'));
+      },
+    );
+  });
+}
+
+type PreviewRigProps = {
+  url: string;
+  playingSlot: string | null;
+  clipBlob: Blob | null;
+  onBindingChecked: (check: BindingCheck) => void;
+};
+
+function PreviewRig({ url, playingSlot, clipBlob, onBindingChecked }: PreviewRigProps) {
+  const gltf = useGLTF(url) as unknown as { scene: Object3D };
+  const model = useMemo(() => cloneSkinned(gltf.scene), [gltf.scene]);
+  const mixerRef = useRef<AnimationMixer | null>(null);
+  const [placement, setPlacement] = useState<{ scale: number; y: number } | null>(null);
+
+  useEffect(() => {
+    const bounds = new Box3().setFromObject(model);
+    const size = bounds.getSize(new Vector3());
+    const scale = 2.7 / (Math.max(size.x, size.y, size.z) || 1);
+    setPlacement({ scale, y: -bounds.min.y * scale - 1.15 });
+  }, [model]);
+
+  useEffect(() => {
+    const skeletonOk = (() => {
+      let found = false;
+      model.traverse((object) => {
+        if ((object as { isBone?: boolean }).isBone) found = true;
+      });
+      return found;
+    })();
+    if (!skeletonOk) {
+      onBindingChecked({ ok: false, matchedTracks: 0, totalTracks: 0, normalizedClip: null, reason: 'Mô hình chưa có Skeleton nên chưa thể chạy hoạt ảnh.' });
+      return;
+    }
+    if (!playingSlot || !clipBlob) {
+      onBindingChecked({ ok: false, matchedTracks: 0, totalTracks: 0, normalizedClip: null, reason: 'idle' });
+      return;
+    }
+    let cancelled = false;
+    loadClipFromBlob(clipBlob)
+      .then((clip) => {
+        if (cancelled) return;
+        const check = checkClipAgainstSkeleton(clip, model);
+        onBindingChecked(check);
+        if (!check.ok || !check.normalizedClip) return;
+        const mixer = new AnimationMixer(model);
+        mixerRef.current = mixer;
+        const action = mixer.clipAction(check.normalizedClip);
+        action.reset().fadeIn(0.25).play();
+      })
+      .catch((error: Error) => {
+        if (cancelled) return;
+        onBindingChecked({ ok: false, matchedTracks: 0, totalTracks: 0, normalizedClip: null, reason: error.message });
+      });
+    return () => {
+      cancelled = true;
+      mixerRef.current?.stopAllAction();
+      mixerRef.current = null;
+    };
+  }, [model, playingSlot, clipBlob, onBindingChecked]);
+
+  useFrame((_, delta) => {
+    mixerRef.current?.update(delta);
+  });
+
+  return (
+    <>
+      <mesh receiveShadow position={[0, -1.19, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <circleGeometry args={[1.7, 48]} />
+        <meshStandardMaterial color="#b39c75" roughness={0.88} />
+      </mesh>
+      <primitive object={model} position={[0, placement?.y ?? -1.15, 0]} scale={placement?.scale ?? 1} />
+    </>
+  );
+}
+
+type AnimationPreviewCanvasProps = {
+  preview: AnimationPreviewRequest;
+  onBindingChecked: (check: BindingCheck) => void;
+};
+
+export function AnimationPreviewCanvas({ preview, onBindingChecked }: AnimationPreviewCanvasProps) {
+  if (!preview.url) return null;
+  return (
+    <Canvas shadows camera={{ position: [3.4, 2.1, 4.2], fov: 38 }}>
+      <color attach="background" args={['#30463e']} />
+      <ambientLight intensity={1.1} color="#fff1dc" />
+      <directionalLight castShadow position={[-3, 6, 4]} intensity={2.2} color="#ffe1af" />
+      <PreviewRig
+        key={`${preview.url}-${preview.slotId ?? 'none'}`}
+        url={preview.url}
+        playingSlot={preview.slotId}
+        clipBlob={preview.blob}
+        onBindingChecked={onBindingChecked}
+      />
+      <OrbitControls enablePan={false} minDistance={2.7} maxDistance={7} minPolarAngle={0.65} maxPolarAngle={1.5} target={[0, 0.35, 0]} />
+    </Canvas>
+  );
+}
