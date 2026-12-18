@@ -334,7 +334,7 @@ export function CharacterManager({ characters, onCharactersChanged, onBack }: Ch
               {errorMessage && <div className="manager-message error"><AlertTriangle size={16} /> {errorMessage}</div>}
               {successMessage && <div className="manager-message success"><Check size={16} /> {successMessage}</div>}
               {!isSaving && !isInspecting && !inspection?.valid && <div className="confirm-blocked-hint"><AlertTriangle size={14} /> {activeModelBlob ? 'Chưa kiểm tra được mô hình — hãy tải lại file GLB/GLTF.' : 'Nút xác nhận mở ra sau khi tải mô hình GLB/GLTF hợp lệ ở trên.'}</div>}
-              <button className="confirm-character-button" disabled={isSaving || isInspecting || !inspection?.valid || !activeModelBlob} onClick={() => void handleConfirm}>{isSaving ? <><LoaderCircle size={18} /> ĐANG LƯU...</> : <><Save size={18} /> XÁC NHẬN NHÂN VẬT</>}</button>
+              <button className="confirm-character-button" disabled={isSaving || isInspecting || !inspection?.valid || !activeModelBlob} onClick={() => void handleConfirm()}>{isSaving ? <><LoaderCircle size={18} /> ĐANG LƯU...</> : <><Save size={18} /> XÁC NHẬN NHÂN VẬT</>}</button>
               <p className="confirm-help">Nhân vật không cần có animation để xác nhận. Nếu thiếu Skeleton, nhân vật vẫn có thể đứng yên trong võ đài và sẽ được báo rõ.</p>
             </div>
           </div>
