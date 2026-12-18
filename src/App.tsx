@@ -21,6 +21,8 @@ import {
   Swords,
   Target,
   Trophy,
+  TimerOff,
+  X,
 } from 'lucide-react';
 
 type Screen = 'home' | 'tutorial' | 'player' | 'npc' | 'language' | 'manager' | 'battle' | 'result';
@@ -66,9 +68,12 @@ function App() {
   const [screen, setScreen] = useState<Screen>('home');
   const [questions, setQuestions] = useState<Question[]>(shuffleQuestions);
   const [questionIndex, setQuestionIndex] = useState(0);
-  const [playerHp] = useState(100);
-  const [npcHp] = useState(100);
-  const [score] = useState(0);
+  const [playerHp, setPlayerHp] = useState(100);
+  const [npcHp, setNpcHp] = useState(100);
+  const [score, setScore] = useState(0);
+  const [answeredIndex, setAnsweredIndex] = useState<number | null>(null);
+  const [feedback, setFeedback] = useState<'correct' | 'wrong' | 'timeout' | null>(null);
+  const [battleOver, setBattleOver] = useState(false);
   const [characters, setCharacters] = useState<CharacterRecord[]>([]);
   const [playerCharacterId, setPlayerCharacterId] = useState<string | null>(null);
   const [npcCharacterId, setNpcCharacterId] = useState<string | null>(null);
@@ -100,8 +105,22 @@ function App() {
   const startBattle = () => {
     setQuestions(shuffleQuestions());
     setQuestionIndex(0);
+    setPlayerHp(100);
+    setNpcHp(100);
+    setScore(0);
+    setAnsweredIndex(null);
+    setFeedback(null);
+    setBattleOver(false);
     setScreen('battle');
   };
+
+  const finishBattle = useCallback((finalPlayerHp: number, finalNpcHp: number, finalScore: number) => {
+    setBattleOver(true);
+    setPlayerHp(finalPlayerHp);
+    setNpcHp(finalNpcHp);
+    setScore(finalScore);
+    setScreen('result');
+  }, []);
 
   return (
     <main className="game-shell">
@@ -115,9 +134,50 @@ function App() {
         <BattleScreen
           question={currentQuestion}
           questionNumber={questionIndex + 1}
+          totalQuestions={questions.length}
           playerHp={playerHp}
           npcHp={npcHp}
           score={score}
+          answeredIndex={answeredIndex}
+          feedback={feedback}
+          battleOver={battleOver}
+          onAnswer={(optionIndex) => {
+            if (answeredIndex !== null || battleOver) return;
+            const isCorrect = optionIndex === currentQuestion.correctIndex;
+            const nextScore = isCorrect ? score + 10 : score;
+            const nextNpcHp = Math.max(0, isCorrect ? npcHp - 10 : npcHp);
+            const nextPlayerHp = isCorrect ? playerHp : Math.max(0, playerHp - 10);
+            setAnsweredIndex(optionIndex);
+            setFeedback(isCorrect ? 'correct' : 'wrong');
+            setScore(nextScore);
+            setNpcHp(nextNpcHp);
+            setPlayerHp(nextPlayerHp);
+            window.setTimeout(() => {
+              if (nextNpcHp <= 0 || nextPlayerHp <= 0 || questionIndex + 1 >= questions.length) {
+                finishBattle(nextPlayerHp, nextNpcHp, nextScore);
+                return;
+              }
+              setQuestionIndex((index) => index + 1);
+              setAnsweredIndex(null);
+              setFeedback(null);
+            }, 1400);
+          }}
+          onTimeout={() => {
+            if (answeredIndex !== null || battleOver) return;
+            const nextPlayerHp = Math.max(0, playerHp - 10);
+            setAnsweredIndex(-1);
+            setFeedback('timeout');
+            setPlayerHp(nextPlayerHp);
+            window.setTimeout(() => {
+              if (nextPlayerHp <= 0 || questionIndex + 1 >= questions.length) {
+                finishBattle(nextPlayerHp, npcHp, score);
+                return;
+              }
+              setQuestionIndex((index) => index + 1);
+              setAnsweredIndex(null);
+              setFeedback(null);
+            }, 1400);
+          }}
           playerModelUrl={playerModelUrl}
           npcModelUrl={npcModelUrl}
           playerCharacterName={selectedPlayerCharacter?.name ?? 'Mẫu 3D Giai đoạn A'}
@@ -262,18 +322,50 @@ function LanguageScreen({ onBack, onStart }: { onBack: () => void; onStart: () =
 type BattleScreenProps = {
   question: Question;
   questionNumber: number;
+  totalQuestions: number;
   playerHp: number;
   npcHp: number;
   score: number;
+  answeredIndex: number | null;
+  feedback: 'correct' | 'wrong' | 'timeout' | null;
+  battleOver: boolean;
+  onAnswer: (optionIndex: number) => void;
+  onTimeout: () => void;
   playerModelUrl: string | null;
   npcModelUrl: string | null;
   playerCharacterName: string;
   npcCharacterName: string;
 };
 
-function BattleScreen({ question, questionNumber, playerHp, npcHp, score, playerModelUrl, npcModelUrl, playerCharacterName, npcCharacterName }: BattleScreenProps) {
+const roundSeconds = 10;
+
+function BattleScreen({ question, questionNumber, totalQuestions, playerHp, npcHp, score, answeredIndex, feedback, battleOver, onAnswer, onTimeout, playerModelUrl, npcModelUrl, playerCharacterName, npcCharacterName }: BattleScreenProps) {
   const [modelStatus, setModelStatus] = useState('Mô hình đã chọn sẽ xuất hiện nguyên trạng trong võ đài.');
   const handleModelStatus = useCallback((status: string) => setModelStatus(status), []);
+  const [timeLeft, setTimeLeft] = useState(roundSeconds);
+
+  useEffect(() => {
+    if (battleOver || answeredIndex !== null) return;
+    setTimeLeft(roundSeconds);
+    const interval = window.setInterval(() => {
+      setTimeLeft((seconds) => {
+        if (seconds <= 1) {
+          window.clearInterval(interval);
+          return 0;
+        }
+        return seconds - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(interval);
+  }, [battleOver, answeredIndex, questionNumber]);
+
+  useEffect(() => {
+    if (battleOver || answeredIndex !== null || timeLeft > 0) return;
+    onTimeout();
+  }, [battleOver, answeredIndex, timeLeft, onTimeout]);
+
+  const timerUrgent = timeLeft <= 3;
+  const isAnswered = answeredIndex !== null;
 
   return (
     <section className="battle-3d-screen">
@@ -294,11 +386,41 @@ function BattleScreen({ question, questionNumber, playerHp, npcHp, score, player
         <div className="arena-selected-model"><span>Đối thủ</span><strong>{npcCharacterName}</strong><small>{npcModelUrl ? 'Mô hình GLB/GLTF đã xác nhận' : 'Đang dùng mẫu 3D Giai đoạn A'}</small></div>
         <small className="model-help">Muốn thay mô hình, quay lại mục Quản lý nhân vật để xác nhận tài nguyên mới.</small>
       </aside>
-      <div className="arena-question-preview">
-        <div className="arena-question-label"><span>CÂU HỎI XEM TRƯỚC · {String(questionNumber).padStart(2, '0')} / 20</span><b>GIAI ĐOẠN 1 · TẠM KHÓA</b></div>
-        <strong>{question.chinese}</strong><em>{question.pinyin} · {question.meaning}</em>
-        <div className="arena-answer-preview">{question.options.map((option, index) => <span key={option}><b>{String.fromCharCode(65 + index)}</b>{option}</span>)}</div>
-        <p>Hoạt ảnh, kỹ năng và sát thương sẽ được nối ở các giai đoạn tiếp theo. Hiện tại không có đòn đánh giả lập.</p>
+      <div className="arena-question-panel">
+        <div className="arena-question-label">
+          <span>CÂU {String(questionNumber).padStart(2, '0')} / {String(totalQuestions).padStart(2, '0')}</span>
+          <span className={`question-timer ${timerUrgent && !isAnswered ? 'urgent' : ''}`}><b>{String(timeLeft).padStart(2, '0')}s</b></span>
+        </div>
+        <strong>{question.chinese}</strong><em>{question.pinyin}</em>
+        <div className="arena-answer-grid">
+          {question.options.map((option, index) => {
+            const isCorrectOption = index === question.correctIndex;
+            const isChosen = answeredIndex === index;
+            const stateClass = isAnswered
+              ? isCorrectOption
+                ? 'answer-correct'
+                : isChosen
+                  ? 'answer-wrong'
+                  : 'answer-muted'
+              : '';
+            return (
+              <button
+                key={option}
+                className={`answer-button ${stateClass}`}
+                disabled={isAnswered || battleOver}
+                onClick={() => onAnswer(index)}
+              >
+                <span>{String.fromCharCode(65 + index)}</span>
+                {option}
+                {isAnswered && isCorrectOption && <Check size={15} />}
+                {isAnswered && isChosen && !isCorrectOption && <X size={15} />}
+              </button>
+            );
+          })}
+        </div>
+        {feedback === 'correct' && <div className="battle-feedback feedback-correct"><span className="feedback-icon"><Check size={16} /></span><strong>CHÍNH XÁC! NPC MẤT 10 HP</strong></div>}
+        {feedback === 'wrong' && <div className="battle-feedback feedback-incorrect"><span className="feedback-icon"><X size={16} /></span><strong>SAI RỒI! BẠN MẤT 10 HP</strong></div>}
+        {feedback === 'timeout' && <div className="battle-feedback feedback-timeout"><span className="feedback-icon"><TimerOff size={16} /></span><strong>HẾT GIỜ! BẠN MẤT 10 HP</strong></div>}
       </div>
       <div className="arena-controls-hint"><span>Kéo để xoay góc nhìn</span><span>Cuộn để phóng to / thu nhỏ</span></div>
     </section>
