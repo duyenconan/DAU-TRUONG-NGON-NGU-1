@@ -390,7 +390,7 @@ function CharacterModelPreview({ url }: { url: string }) {
       <ambientLight intensity={1.1} color="#fff1dc" />
       <directionalLight castShadow position={[-3, 6, 4]} intensity={2.2} color="#ffe1af" />
       <mesh receiveShadow position={[0, -1.19, 0]} rotation={[-Math.PI / 2, 0, 0]}><circleGeometry args={[1.7, 48]} /><meshStandardMaterial color="#b39c75" roughness={0.88} /></mesh>
-      <primitive object={model} position={[0, placement.y, 0]} scale={placement.scale} />
+      <primitive object={model} position={[0, 0, 0]} scale={1} />
       <OrbitControls enablePan={false} minDistance={2.7} maxDistance={7} minPolarAngle={0.65} maxPolarAngle={1.5} target={[0, 0.35, 0]} />
     </Canvas>
   );
