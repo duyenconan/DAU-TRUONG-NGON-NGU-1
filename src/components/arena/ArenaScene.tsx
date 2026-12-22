@@ -130,13 +130,20 @@ function FighterSlot({ side, modelUrl, onModelStatus }: { side: FighterSide; mod
     return <ProceduralFighter side={side} position={[side === 'player' ? -2.25 : 2.25, 0.28, 0]} />;
   }
   return (
-    <ModelBoundary
-      key={modelUrl + side}
-      fallback={<ProceduralFighter side={side} position={[side === 'player' ? -2.25 : 2.25, 0.28, 0]} />}
-      onError={() => onModelStatus(`Không đọc được mô hình của ${label}. Đang tạm dùng mẫu 3D dự phòng cho bên đó.`)}
-    >
-      <UploadedModel url={modelUrl} side={side} onStatus={onModelStatus} reportStatus={side === 'player'} />
-    </ModelBoundary>
+    <>
+      {/* Mẫu tạm dùng để kiểm tra vị trí và góc nhìn của võ đài. Sẽ gỡ sau khi xác định lỗi GLB. */}
+      <ProceduralFighter
+        side={side}
+        position={[side === 'player' ? -2.25 : 2.25, 0.28, 1.6]}
+      />
+      <ModelBoundary
+        key={modelUrl + side}
+        fallback={<ProceduralFighter side={side} position={[side === 'player' ? -2.25 : 2.25, 0.28, 0]} />}
+        onError={() => onModelStatus(`Không đọc được mô hình của ${label}. Đang tạm dùng mẫu 3D dự phòng cho bên đó.`)}
+      >
+        <UploadedModel url={modelUrl} side={side} onStatus={onModelStatus} reportStatus={side === 'player'} />
+      </ModelBoundary>
+    </>
   );
 }
 
