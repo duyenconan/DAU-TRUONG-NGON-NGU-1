@@ -234,7 +234,15 @@ function UploadedModel({ url, side, onStatus, reportStatus = false }: UploadedMo
     onStatus(gltf.animations.length > 0 ? 'Đã tải mô hình 3D. Có sẵn hoạt ảnh xương.' : 'Đã tải mô hình 3D. Mô hình chưa có hoạt ảnh xương.');
   }, [gltf.animations.length, onStatus, reportStatus]);
 
-  return <primitive object={model} position={[side === 'player' ? -2.25 : 2.25, modelPlacement.y, 0]} rotation={[0, side === 'player' ? -Math.PI / 2 : Math.PI / 2, 0]} scale={modelPlacement.scale} />;
+  return (
+    <group
+      position={[side === 'player' ? -2.25 : 2.25, modelPlacement.y, 0]}
+      rotation={[0, side === 'player' ? -Math.PI / 2 : Math.PI / 2, 0]}
+      scale={modelPlacement.scale}
+    >
+      <primitive object={model} />
+    </group>
+  );
 }
 
 class ModelBoundary extends Component<ModelBoundaryProps, ModelBoundaryState> {
