@@ -4,6 +4,7 @@ import { OrbitControls, useGLTF } from '@react-three/drei';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js';
+import * as THREE from 'three';
 import { AnimationMixer, AnimationClip, Box3, Vector3, type Object3D } from 'three';
 import { checkClipAgainstSkeleton, type BindingCheck } from '@/lib/animationBinding';
 
@@ -19,8 +20,8 @@ async function loadClipFromBlob(blob: Blob, fileName: string | null): Promise<An
   const temporaryUrl = URL.createObjectURL(blob);
   try {
     if (fileName?.toLowerCase().endsWith('.fbx')) {
-      const fbx = await new FBXLoader().loadAsync(temporaryUrl);
-      if (fbx.animations.length === 0) throw new Error('File FBX không chứa animation clip.');
+      const fbx = await new FBXLoader().loadAsync(temporaryUrl) as THREE.Group & { animations?: AnimationClip[] };
+      if (!fbx.animations?.length) throw new Error('File FBX không chứa animation clip.');
       return fbx.animations[0];
     }
     const gltf = await new GLTFLoader().loadAsync(temporaryUrl);
