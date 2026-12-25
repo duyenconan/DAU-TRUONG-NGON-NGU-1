@@ -215,9 +215,13 @@ function App() {
             battleActionRef.current += 1;
             setBattleAction({
               id: battleActionRef.current,
-              attacker: 'player',
-              attackerSlot: preferredAnimationSlot(playerAnimations, ['palm', 'punch', 'kick']),
-              defenderSlot: preferredAnimationSlot(npcAnimations, ['hit', 'block']),
+              attacker: isCorrect ? 'player' : 'npc',
+              attackerSlot: isCorrect
+                ? preferredAnimationSlot(playerAnimations, ['palm', 'punch', 'kick'])
+                : preferredAnimationSlot(npcAnimations, ['palm', 'punch', 'kick']),
+              defenderSlot: isCorrect
+                ? preferredAnimationSlot(npcAnimations, ['hit', 'block'])
+                : preferredAnimationSlot(playerAnimations, ['hit', 'block']),
             });
             setScore(nextScore);
             setNpcHp(nextNpcHp);
