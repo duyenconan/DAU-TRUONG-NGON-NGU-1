@@ -218,20 +218,20 @@ function App() {
               id: battleActionRef.current,
               attacker: isCorrect ? 'player' : 'npc',
               attackerSlot: isCorrect
-                ? preferredAnimationSlot(playerAnimations, ['palm', 'punch', 'kick'])
-                : preferredAnimationSlot(npcAnimations, ['palm', 'punch', 'kick']),
+                ? preferredAnimationSlot(playerAnimations, ['punch', 'kick'], battleActionRef.current)
+                : preferredAnimationSlot(npcAnimations, ['punch', 'kick'], battleActionRef.current),
               defenderSlot: isCorrect
                 ? preferredAnimationSlot(npcAnimations, ['hit', 'block'])
                 : preferredAnimationSlot(playerAnimations, ['hit', 'block']),
             });
             setScore(nextScore);
             const session = battleSessionRef.current;
-            // Apply damage when the arena spell reaches the defender, not at answer selection.
+            // Apply damage when the arena punch or kick connects with the defender, not at answer selection.
             window.setTimeout(() => {
               if (session !== battleSessionRef.current) return;
               if (isCorrect) setNpcHp(nextNpcHp);
               else setPlayerHp(nextPlayerHp);
-            }, 940);
+            }, 820);
             window.setTimeout(() => {
               if (session !== battleSessionRef.current) return;
               if (nextNpcHp <= 0 || nextPlayerHp <= 0 || questionIndex + 1 >= questions.length) {
@@ -252,15 +252,15 @@ function App() {
             setBattleAction({
               id: battleActionRef.current,
               attacker: 'npc',
-              attackerSlot: preferredAnimationSlot(npcAnimations, ['palm', 'punch', 'kick']),
+              attackerSlot: preferredAnimationSlot(npcAnimations, ['punch', 'kick'], battleActionRef.current),
               defenderSlot: preferredAnimationSlot(playerAnimations, ['hit', 'block']),
             });
             const session = battleSessionRef.current;
-            // Timeout counterattack damage lands with the incoming spell.
+            // Timeout counterattack damage lands when the punch or kick connects.
             window.setTimeout(() => {
               if (session !== battleSessionRef.current) return;
               setPlayerHp(nextPlayerHp);
-            }, 940);
+            }, 820);
             window.setTimeout(() => {
               if (session !== battleSessionRef.current) return;
               if (nextPlayerHp <= 0 || questionIndex + 1 >= questions.length) {
