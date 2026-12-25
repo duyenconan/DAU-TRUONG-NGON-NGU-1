@@ -329,7 +329,7 @@ h1 em, h2 em { color: var(--clay-300); font-style: italic; }
 
 /* Stage 1: real-time 3D arena */
 .battle-3d-screen { position: relative; min-height: 100vh; height: 100vh; overflow: hidden; color: var(--paper); background: #607b69; }
-.arena-canvas-shell { position: absolute; inset: 0; z-index: 0; }
+.arena-canvas-shell { position: absolute; inset: 0; z-index: 0; background: #5d594b url('/越南古村武术祭坛晨曦 copy.png') center center / cover no-repeat; }
 .arena-canvas-shell canvas { display: block; touch-action: none; }
 .arena-vignette { position: absolute; z-index: 1; inset: 0; pointer-events: none; background: linear-gradient(180deg, rgba(12,26,21,.7), transparent 25%, transparent 63%, rgba(12,25,21,.84)), linear-gradient(90deg, rgba(12,26,21,.42), transparent 35%, transparent 65%, rgba(12,26,21,.36)); }
 .arena-header { position: absolute; z-index: 4; top: 0; right: 0; left: 0; width: auto; background: linear-gradient(rgba(9,23,18,.55), transparent); }
