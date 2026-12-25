@@ -89,7 +89,7 @@ export function CharacterManager({ characters, onCharactersChanged, onBack }: Ch
   const [errorMessage, setErrorMessage] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
   const [animationRecords, setAnimationRecords] = useState<AnimationRecord[]>([]);
-  const [preview, setPreview] = useState<AnimationPreviewRequest>({ url: null, blob: null, slotId: null, token: 0 });
+  const [preview, setPreview] = useState<AnimationPreviewRequest>({ url: null, blob: null, fileName: null, slotId: null, token: 0 });
   const [bindingNotice, setBindingNotice] = useState('');
   const avatarUrl = useObjectUrl(avatarBlob);
   const editingCharacter = characters.find((character) => character.id === editingId) ?? null;
@@ -113,7 +113,7 @@ export function CharacterManager({ characters, onCharactersChanged, onBack }: Ch
     setErrorMessage('');
     setSuccessMessage('');
     setAnimationRecords([]);
-    setPreview({ url: null, blob: null, slotId: null, token: 0 });
+    setPreview({ url: null, blob: null, fileName: null, slotId: null, token: 0 });
     setBindingNotice('');
   };
 
@@ -134,7 +134,7 @@ export function CharacterManager({ characters, onCharactersChanged, onBack }: Ch
     setErrorMessage('');
     setSuccessMessage('');
     setBindingNotice('');
-    setPreview({ url: null, blob: null, slotId: null, token: 0 });
+    setPreview({ url: null, blob: null, fileName: null, slotId: null, token: 0 });
     void listAnimationsForCharacter(character.id).then(setAnimationRecords);
   };
 
@@ -237,8 +237,8 @@ export function CharacterManager({ characters, onCharactersChanged, onBack }: Ch
     const file = event.currentTarget.files?.[0];
     event.currentTarget.value = '';
     if (!file || !editingCharacter) return;
-    if (!/\.(glb|gltf)$/i.test(file.name)) {
-      setErrorMessage('Hoạt ảnh phải là file GLB hoặc GLTF chứa một animation clip.');
+    if (!/\.(glb|gltf|fbx)$/i.test(file.name)) {
+      setErrorMessage('Hoạt ảnh phải là file FBX, GLB hoặc GLTF chứa một animation clip.');
       return;
     }
     if (!previewUrl) {
@@ -247,7 +247,7 @@ export function CharacterManager({ characters, onCharactersChanged, onBack }: Ch
     }
     setErrorMessage('');
     setBindingNotice('Đang kiểm tra file hoạt ảnh với Skeleton của mô hình...');
-    const nextPreview = { url: previewUrl, blob: file, slotId, token: Date.now() };
+    const nextPreview = { url: previewUrl, blob: file, fileName: file.name, slotId, token: Date.now() };
     setPreview(nextPreview);
     try {
       await saveAnimationRecord({
@@ -275,7 +275,7 @@ export function CharacterManager({ characters, onCharactersChanged, onBack }: Ch
       await deleteAnimationRecord(editingCharacter.id, slotId);
       setAnimationRecords(await listAnimationsForCharacter(editingCharacter.id));
       setBindingNotice('');
-      setPreview({ url: null, blob: null, slotId: null, token: 0 });
+      setPreview({ url: null, blob: null, fileName: null, slotId: null, token: 0 });
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : 'Không thể xóa hoạt ảnh.');
     }
@@ -350,7 +350,7 @@ export function CharacterManager({ characters, onCharactersChanged, onBack }: Ch
                       <div className="animation-slot-head"><strong>{slot.label}</strong><span>{slot.hint}</span></div>
                       {record ? <small className="animation-slot-file" title={record.fileName}>{record.fileName}</small> : <small className="animation-slot-empty">Chưa có</small>}
                       <div className="animation-slot-actions">
-                        <label className="animation-slot-upload">{record ? 'Thay' : 'Tải GLB'}<input type="file" accept=".glb,.gltf" onChange={(event) => void handleSlotUpload(slot.id, event)} /></label>
+                        <label className="animation-slot-upload">{record ? 'Thay' : 'Tải GLB'}<input type="file" accept=".glb,.gltf,.fbx" onChange={(event) => void handleSlotUpload(slot.id, event)} /></label>
                         {record && <button className="animation-slot-delete" onClick={() => void handleSlotDelete(slot.id)}><Trash2 size={13} /></button>}
                       </div>
                     </div>
