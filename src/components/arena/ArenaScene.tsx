@@ -298,7 +298,7 @@ async function loadAnimationRecord(record: AnimationRecord): Promise<THREE.Anima
   try {
     if (record.fileName.toLowerCase().endsWith('.fbx')) {
       const fbx = await new FBXLoader().loadAsync(objectUrl) as THREE.Group & { animations?: THREE.AnimationClip[] };
-      return fbx.animations[0] ?? null;
+      return fbx.animations?.[0] ?? null;
     }
     const gltf = await new GLTFLoader().loadAsync(objectUrl);
     return gltf.animations[0] ?? null;
