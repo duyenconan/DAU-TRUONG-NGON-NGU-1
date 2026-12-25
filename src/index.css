@@ -677,3 +677,6 @@ h1 em, h2 em { color: var(--clay-300); font-style: italic; }
 .arena-action-button.home:hover:not(:disabled) {
   border-color: var(--jade-400);
 }
+
+/* Hide the arena model diagnostics panel so the battlefield stays clear. */
+.arena-model-panel { display: none !important; }
