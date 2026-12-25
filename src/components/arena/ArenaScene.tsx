@@ -1,16 +1,18 @@
-import { Component, type ReactNode, useEffect, useMemo } from 'react';
+import { Component, type ReactNode, useEffect, useMemo, useRef } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
 import { OrbitControls, useGLTF, useTexture } from '@react-three/drei';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import * as THREE from 'three';
 
 type FighterSide = 'player' | 'npc';
+type BattleAction = { id: number; attacker: FighterSide } | null;
 
 type ArenaSceneProps = {
   playerModelUrl: string | null;
   npcModelUrl: string | null;
   onModelStatus: (status: string) => void;
   paused: boolean;
+  battleAction: BattleAction;
 };
 
 type UploadedModelProps = {
@@ -19,6 +21,7 @@ type UploadedModelProps = {
   onStatus: (status: string) => void;
   reportStatus?: boolean;
   paused: boolean;
+  attackId: number | null;
 };
 
 type ModelBoundaryProps = {
@@ -29,7 +32,7 @@ type ModelBoundaryProps = {
 
 type ModelBoundaryState = { hasError: boolean };
 
-export function ArenaScene({ playerModelUrl, npcModelUrl, onModelStatus, paused }: ArenaSceneProps) {
+export function ArenaScene({ playerModelUrl, npcModelUrl, onModelStatus, paused, battleAction }: ArenaSceneProps) {
   return (
     <div className="arena-canvas-shell">
       <Canvas
@@ -55,8 +58,9 @@ export function ArenaScene({ playerModelUrl, npcModelUrl, onModelStatus, paused 
         />
         <ReferenceBackdrop />
         <StoneArena />
-        <FighterSlot side="player" modelUrl={playerModelUrl} onModelStatus={onModelStatus} paused={paused} />
-        <FighterSlot side="npc" modelUrl={npcModelUrl} onModelStatus={onModelStatus} paused={paused} />
+        <FighterSlot side="player" modelUrl={playerModelUrl} onModelStatus={onModelStatus} paused={paused} attackId={battleAction?.attacker === "player" ? battleAction.id : null} />
+        <FighterSlot side="npc" modelUrl={npcModelUrl} onModelStatus={onModelStatus} paused={paused} attackId={battleAction?.attacker === "npc" ? battleAction.id : null} />
+        {battleAction && <MagicStrike key={battleAction.id} action={battleAction} paused={paused} />}
         <OrbitControls
           enablePan={false}
           minDistance={7}
@@ -68,6 +72,58 @@ export function ArenaScene({ playerModelUrl, npcModelUrl, onModelStatus, paused 
         />
       </Canvas>
     </div>
+  );
+}
+
+
+function MagicStrike({ action, paused }: { action: Exclude<BattleAction, null>; paused: boolean }) {
+  const projectile = useRef<THREE.Group>(null);
+  const impact = useRef<THREE.Mesh>(null);
+  const elapsed = useRef(0);
+  const fromX = action.attacker === 'player' ? -1.45 : 1.45;
+  const toX = action.attacker === 'player' ? 1.45 : -1.45;
+  const direction = action.attacker === 'player' ? 1 : -1;
+  const glow = action.attacker === 'player' ? '#f2c45e' : '#e77d88';
+
+  useFrame((_, delta) => {
+    if (paused) return;
+    elapsed.current += delta;
+    const travel = Math.min(elapsed.current / 0.46, 1);
+    const eased = 1 - Math.pow(1 - travel, 2);
+
+    if (projectile.current) {
+      projectile.current.position.x = fromX + (toX - fromX) * eased;
+      projectile.current.position.y = 1.48 + Math.sin(travel * Math.PI) * 0.22;
+      projectile.current.visible = travel < 1;
+    }
+
+    if (impact.current) {
+      const burst = Math.max(0, Math.min((elapsed.current - 0.42) / 0.34, 1));
+      impact.current.scale.setScalar(0.55 + burst * 1.55);
+      const material = impact.current.material as THREE.MeshStandardMaterial;
+      material.opacity = 1 - burst;
+      impact.current.visible = elapsed.current >= 0.42 && burst < 1;
+    }
+  });
+
+  return (
+    <>
+      <group ref={projectile} position={[fromX, 1.48, 0]}>
+        <mesh>
+          <sphereGeometry args={[0.17, 18, 18]} />
+          <meshStandardMaterial color={glow} emissive={glow} emissiveIntensity={3.2} toneMapped={false} />
+        </mesh>
+        <mesh scale={[1.9, 0.34, 0.34]}>
+          <sphereGeometry args={[0.18, 16, 12]} />
+          <meshStandardMaterial color={glow} emissive={glow} emissiveIntensity={2.1} transparent opacity={0.82} toneMapped={false} />
+        </mesh>
+        <pointLight color={glow} intensity={2.8} distance={3.2} />
+      </group>
+      <mesh ref={impact} position={[toX, 1.48, 0]} rotation={[0, Math.PI / 2, 0]} visible={false}>
+        <torusGeometry args={[0.3, 0.055, 10, 24]} />
+        <meshStandardMaterial color={glow} emissive={glow} emissiveIntensity={2.6} transparent opacity={1} toneMapped={false} />
+      </mesh>
+    </>
   );
 }
 
@@ -126,7 +182,7 @@ function StoneArena() {
   );
 }
 
-function FighterSlot({ side, modelUrl, onModelStatus, paused }: { side: FighterSide; modelUrl: string | null; onModelStatus: (status: string) => void; paused: boolean }) {
+function FighterSlot({ side, modelUrl, onModelStatus, paused, attackId }: { side: FighterSide; modelUrl: string | null; onModelStatus: (status: string) => void; paused: boolean; attackId: number | null }) {
   const label = side === 'player' ? 'người chơi' : 'đối thủ';
   if (!modelUrl) {
     return <ProceduralFighter side={side} position={[side === 'player' ? -2.25 : 2.25, 0.28, 0]} />;
@@ -137,7 +193,7 @@ function FighterSlot({ side, modelUrl, onModelStatus, paused }: { side: FighterS
       fallback={<ProceduralFighter side={side} position={[side === 'player' ? -2.25 : 2.25, 0.28, 0]} />}
       onError={() => onModelStatus(`Không đọc được mô hình của ${label}. Đang tạm dùng mẫu 3D dự phòng cho bên đó.`)}
     >
-      <UploadedModel url={modelUrl} side={side} onStatus={onModelStatus} reportStatus={side === 'player'} paused={paused} />
+      <UploadedModel url={modelUrl} side={side} onStatus={onModelStatus} reportStatus={side === 'player'} paused={paused} attackId={attackId} />
     </ModelBoundary>
   );
 }
@@ -211,7 +267,7 @@ function ProceduralFighter({ side, position }: { side: FighterSide; position: [n
   );
 }
 
-function UploadedModel({ url, side, onStatus, reportStatus = false, paused }: UploadedModelProps) {
+function UploadedModel({ url, side, onStatus, reportStatus = false, paused, attackId }: UploadedModelProps) {
   const gltf = useGLTF(url) as unknown as { scene: THREE.Group; animations: THREE.AnimationClip[] };
   const model = useMemo(() => {
     const cloned = cloneSkinned(gltf.scene) as THREE.Group;
@@ -261,8 +317,38 @@ function UploadedModel({ url, side, onStatus, reportStatus = false, paused }: Up
     };
   }, [gltf.animations, mixer, model]);
 
+  const fighterRoot = useRef<THREE.Group>(null);
+  const attackElapsed = useRef<number | null>(null);
+  const baseX = side === 'player' ? -2.25 : 2.25;
+  const attackDirection = side === 'player' ? 1 : -1;
+
+  useEffect(() => {
+    if (attackId === null) return;
+    attackElapsed.current = 0;
+  }, [attackId]);
+
   useFrame((_, delta) => {
-    if (!paused) mixer.update(delta);
+    if (!paused) {
+      mixer.update(delta);
+      if (attackElapsed.current !== null) {
+        attackElapsed.current += delta;
+      }
+    }
+
+    if (!fighterRoot.current) return;
+    if (attackElapsed.current === null) {
+      fighterRoot.current.position.x = baseX;
+      return;
+    }
+
+    const progress = Math.min(attackElapsed.current / 0.48, 1);
+    const lunge = Math.sin(progress * Math.PI) * 0.5 * attackDirection;
+    fighterRoot.current.position.x = baseX + lunge;
+
+    if (progress >= 1) {
+      fighterRoot.current.position.x = baseX;
+      attackElapsed.current = null;
+    }
   });
 
   useEffect(() => {
@@ -272,7 +358,8 @@ function UploadedModel({ url, side, onStatus, reportStatus = false, paused }: Up
 
   return (
     <group
-      position={[side === 'player' ? -2.25 : 2.25, 0.28, 0]}
+      ref={fighterRoot}
+      position={[baseX, 0.28, 0]}
       rotation={[0, side === 'player' ? -Math.PI / 2 : Math.PI / 2, 0]}
     >
       <group position={modelPlacement.offset} scale={modelPlacement.scale}>
