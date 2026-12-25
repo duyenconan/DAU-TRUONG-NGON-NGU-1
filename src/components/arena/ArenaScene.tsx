@@ -77,7 +77,6 @@ export function ArenaScene({ playerModelUrl, npcModelUrl, onModelStatus, paused,
         onCreated={({ camera }) => {
           camera.position.set(0, 5.3, 10.5);
           camera.lookAt(0, 1.15, 0);
-          camera.updateProjectionMatrix();
         }}
       >
         <ambientLight intensity={0.7} color="#fff2dc" />
@@ -521,7 +520,7 @@ function UploadedModel({ url, side, onStatus, reportStatus = false, paused, anim
           const attack = mixer.clipAction(clip);
           attack.reset();
           attack.setLoop(THREE.LoopOnce, 1);
-          attack.clampWhenFinished = true;
+          attack.clampWhenFinished = false;
           attack.fadeIn(0.1).play();
           attackAnimationRef.current = attack;
           attackAnimationStartedRef.current = true;
@@ -550,7 +549,7 @@ function UploadedModel({ url, side, onStatus, reportStatus = false, paused, anim
           const hit = mixer.clipAction(clip);
           hit.reset();
           hit.setLoop(THREE.LoopOnce, 1);
-          hit.clampWhenFinished = true;
+          hit.clampWhenFinished = false;
           hit.fadeIn(0.1).play();
           attackAnimationRef.current = hit;
           attackAnimationStartedRef.current = true;
@@ -592,6 +591,10 @@ function UploadedModel({ url, side, onStatus, reportStatus = false, paused, anim
       position={[baseX, 0, FIGHTER_BASE_Z]}
       rotation={[0, side === 'player' ? Math.PI / 2 : -Math.PI / 2, 0]}
     >
+      <mesh position={[0, 0.008, 0]} rotation={[-Math.PI / 2, 0, 0]} scale={[0.76, 0.34, 1]} renderOrder={-1}>
+        <circleGeometry args={[0.72, 40]} />
+        <meshBasicMaterial color="#201c16" transparent opacity={0.15} depthWrite={false} />
+      </mesh>
       <group position={modelPlacement.offset} scale={modelPlacement.scale}>
         <primitive object={model} />
       </group>
