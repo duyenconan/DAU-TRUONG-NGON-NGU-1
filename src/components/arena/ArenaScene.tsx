@@ -132,6 +132,7 @@ function PhysicalImpact({ action, paused }: { action: Exclude<BattleAction, null
   const ringInner = useRef<THREE.Mesh>(null);
   const flash = useRef<THREE.Mesh>(null);
   const sparks = useRef<THREE.Group>(null);
+  const impactLight = useRef<THREE.PointLight>(null);
   const elapsed = useRef(0);
   const direction = action.attacker === 'player' ? 1 : -1;
   const defenderX = action.attacker === 'player' ? FIGHTER_BASE_X : -FIGHTER_BASE_X;
@@ -165,6 +166,9 @@ function PhysicalImpact({ action, paused }: { action: Exclude<BattleAction, null
       sparks.current.rotation.z = t * 1.8;
       sparks.current.scale.setScalar(0.35 + easeOutCubic(clamp01(t / 0.32)) * 1.35);
     }
+    if (impactLight.current) {
+      impactLight.current.intensity = t >= 0 && t < 0.22 ? 4.8 * (1 - clamp01(t / 0.22)) : 0;
+    }
   });
 
   return (
@@ -192,7 +196,7 @@ function PhysicalImpact({ action, paused }: { action: Exclude<BattleAction, null
           );
         })}
       </group>
-      <pointLight color={color} intensity={0} distance={2.5} />
+      <pointLight ref={impactLight} color={color} intensity={0} distance={2.8} />
     </group>
   );
 }
@@ -435,7 +439,10 @@ function UploadedModel({ url, side, onStatus, reportStatus = false, paused, anim
       return;
     }
 
-    guardPoseActiveRef.current = false;
+    const idleTracksBothArms = normalizedIdle.tracks.some((track) => /leftarm|leftupperarm/i.test(track.name))
+      && normalizedIdle.tracks.some((track) => /rightarm|rightupperarm/i.test(track.name));
+    // If the idle file animates the body but leaves either arm in a T-pose, blend in the guard posture.
+    guardPoseActiveRef.current = !idleTracksBothArms;
     const action = mixer.clipAction(normalizedIdle);
     action.reset().fadeIn(0.24).play();
     idleActionRef.current = action;
@@ -533,7 +540,7 @@ function UploadedModel({ url, side, onStatus, reportStatus = false, paused, anim
     pendingApproachClipRef.current = binding.ok ? binding.normalizedClip : null;
   }, [actionId, isAttacker, slotClips.run, slotClips.walk, model]);
 
-  useFrame((_, delta) => {
+  useFrame((state, delta) => {
     if (!paused) {
       mixer.update(delta);
       if (actionElapsedRef.current !== null) actionElapsedRef.current += delta;
