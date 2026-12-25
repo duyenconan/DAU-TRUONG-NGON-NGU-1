@@ -12,7 +12,7 @@ import * as THREE from 'three';
 type FighterSide = 'player' | 'npc';
 
 const FIGHTER_BASE_X = 2.25;
-const FIGHTER_DASH_DISTANCE = 1.28;
+const FIGHTER_DASH_DISTANCE = 2.0;
 const DASH_DURATION = 0.44;
 const ATTACK_START = 0.52;
 const IMPACT_TIME = 0.82;
