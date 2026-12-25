@@ -85,7 +85,9 @@ export function ArenaScene({ playerModelUrl, npcModelUrl, onModelStatus, paused,
           actionId={battleAction?.id ?? null}
           actionSlotId={battleAction ? (battleAction.attacker === 'npc' ? battleAction.attackerSlot : battleAction.defenderSlot) : null}
         />
-        {battleAction && <MagicStrike key={battleAction.id} action={battleAction} paused={paused} />}
+        {battleAction && (!battleAction.attackerSlot || battleAction.attackerSlot === 'palm') && (
+          <MagicStrike key={battleAction.id} action={battleAction} paused={paused} />
+        )}
         <OrbitControls
           enablePan={false}
           minDistance={7}
@@ -107,7 +109,6 @@ function MagicStrike({ action, paused }: { action: Exclude<BattleAction, null>; 
   const elapsed = useRef(0);
   const fromX = action.attacker === 'player' ? -1.45 : 1.45;
   const toX = action.attacker === 'player' ? 1.45 : -1.45;
-  const direction = action.attacker === 'player' ? 1 : -1;
   const glow = action.attacker === 'player' ? '#f2c45e' : '#e77d88';
 
   useFrame((_, delta) => {
@@ -398,9 +399,9 @@ function UploadedModel({ url, side, onStatus, reportStatus = false, paused, anim
   const attackDirection = side === 'player' ? 1 : -1;
 
   useEffect(() => {
-    if (attackId === null) return;
+    if (actionId === null) return;
     attackElapsed.current = 0;
-  }, [attackId]);
+  }, [actionId]);
 
   useEffect(() => {
     if (actionId === null || !actionSlotId) return;
