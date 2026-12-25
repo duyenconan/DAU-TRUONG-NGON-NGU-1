@@ -599,7 +599,7 @@ function UploadedModel({ url, side, onStatus, onIntroComplete, reportStatus = fa
 
       if (progress >= 1) {
         fighterRoot.current.position.x = baseX;
-        introAnimationRef.current?.fadeOut(0.18).stop();
+        introAnimationRef.current?.fadeOut(0.18);
         introAnimationRef.current = null;
         if (idleActionRef.current) {
           idleActionRef.current.reset().fadeIn(0.25).play();
