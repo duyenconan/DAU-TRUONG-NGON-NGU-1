@@ -669,3 +669,11 @@ h1 em, h2 em { color: var(--clay-300); font-style: italic; }
     padding: 24px;
   }
 }
+
+.arena-action-button.home {
+  border-color: rgba(148,191,134,.48);
+  color: var(--jade-200);
+}
+.arena-action-button.home:hover:not(:disabled) {
+  border-color: var(--jade-400);
+}
