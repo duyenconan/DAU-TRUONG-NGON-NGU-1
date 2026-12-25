@@ -1,4 +1,4 @@
-import { Component, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Component, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
 import { useGLTF } from '@react-three/drei';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
@@ -467,7 +467,7 @@ function UploadedModel({ url, side, onStatus, onIntroComplete, reportStatus = fa
   const attackDirection = side === 'player' ? 1 : -1;
   const isAttacker = lungeId !== null;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!clipsReady || introStartedRef.current || !fighterRoot.current) return;
     introStartedRef.current = true;
     introElapsedRef.current = 0;
@@ -704,6 +704,7 @@ function UploadedModel({ url, side, onStatus, onIntroComplete, reportStatus = fa
     <group
       ref={fighterRoot}
       position={[entryStartX, 0, FIGHTER_BASE_Z]}
+      visible={clipsReady}
       rotation={[0, side === 'player' ? Math.PI / 2 : -Math.PI / 2, 0]}
     >
       <mesh position={[0, 0.012, 0]} rotation={[-Math.PI / 2, 0, 0]} scale={[0.92, 0.44, 1]} renderOrder={-1}>
