@@ -1,4 +1,4 @@
-import { Component, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Component, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
 import { useGLTF } from '@react-three/drei';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
@@ -13,6 +13,8 @@ type FighterSide = 'player' | 'npc';
 
 const FIGHTER_BASE_X = 2.25;
 const FIGHTER_BASE_Z = 0.38;
+const INTRO_DISTANCE = 2.8;
+const INTRO_DURATION = 2.65;
 const FIGHTER_DASH_DISTANCE = 3.55;
 const DASH_DURATION = 0.44;
 const ATTACK_START = 0.52;
@@ -40,6 +42,7 @@ type ArenaSceneProps = {
   playerModelUrl: string | null;
   npcModelUrl: string | null;
   onModelStatus: (status: string) => void;
+  onIntroComplete: () => void;
   paused: boolean;
   battleAction: BattleAction;
   playerAnimations: AnimationRecord[];
@@ -56,6 +59,7 @@ type UploadedModelProps = {
   actionId: number | null;
   actionSlotId: AnimationSlotId | null;
   lungeId: number | null;
+  onIntroComplete: () => void;
 };
 
 type ModelBoundaryProps = {
@@ -66,17 +70,23 @@ type ModelBoundaryProps = {
 
 type ModelBoundaryState = { hasError: boolean };
 
-export function ArenaScene({ playerModelUrl, npcModelUrl, onModelStatus, paused, battleAction, playerAnimations, npcAnimations }: ArenaSceneProps) {
+export function ArenaScene({ playerModelUrl, npcModelUrl, onModelStatus, onIntroComplete, paused, battleAction, playerAnimations, npcAnimations }: ArenaSceneProps) {
+  const introCompletions = useRef(new Set<FighterSide>());
+  const handleFighterIntroComplete = useCallback((side: FighterSide) => {
+    if (introCompletions.current.has(side)) return;
+    introCompletions.current.add(side);
+    if (introCompletions.current.size === 2) onIntroComplete();
+  }, [onIntroComplete]);
   return (
     <div className="arena-canvas-shell">
       <Canvas
         shadows
         dpr={[1, 2]}
-        camera={{ position: [0, 5.3, 10.5], fov: 39 }}
+        camera={{ position: [0, 6.25, 10.5], fov: 39 }}
         gl={{ antialias: true, powerPreference: 'high-performance', alpha: true }}
         onCreated={({ camera }) => {
-          camera.position.set(0, 5.3, 10.5);
-          camera.lookAt(0, 1.15, 0);
+          camera.position.set(0, 6.25, 10.5);
+          camera.lookAt(0, 2.1, 0);
         }}
       >
         <ambientLight intensity={0.7} color="#fff2dc" />
@@ -101,6 +111,7 @@ export function ArenaScene({ playerModelUrl, npcModelUrl, onModelStatus, paused,
         <FighterSlot
           side="player"
           modelUrl={playerModelUrl}
+          onIntroComplete={() => handleFighterIntroComplete("player")}
           onModelStatus={onModelStatus}
           paused={paused}
           animationRecords={playerAnimations}
@@ -111,6 +122,7 @@ export function ArenaScene({ playerModelUrl, npcModelUrl, onModelStatus, paused,
         <FighterSlot
           side="npc"
           modelUrl={npcModelUrl}
+          onIntroComplete={() => handleFighterIntroComplete("npc")}
           onModelStatus={onModelStatus}
           paused={paused}
           animationRecords={npcAnimations}
@@ -200,23 +212,24 @@ function PhysicalImpact({ action, paused }: { action: Exclude<BattleAction, null
   );
 }
 
-function FighterSlot({ side, modelUrl, onModelStatus, paused, animationRecords, actionId, actionSlotId, lungeId }: { side: FighterSide; modelUrl: string | null; onModelStatus: (status: string) => void; paused: boolean; animationRecords: AnimationRecord[]; actionId: number | null; actionSlotId: AnimationSlotId | null; lungeId: number | null }) {
+function FighterSlot({ side, modelUrl, onModelStatus, onIntroComplete, paused, animationRecords, actionId, actionSlotId, lungeId }: { side: FighterSide; modelUrl: string | null; onModelStatus: (status: string) => void; onIntroComplete: () => void; paused: boolean; animationRecords: AnimationRecord[]; actionId: number | null; actionSlotId: AnimationSlotId | null; lungeId: number | null }) {
   const label = side === 'player' ? 'người chơi' : 'đối thủ';
   if (!modelUrl) {
-    return <ProceduralFighter side={side} position={[side === 'player' ? -FIGHTER_BASE_X : FIGHTER_BASE_X, 0, FIGHTER_BASE_Z]} />;
+    return <ProceduralFighter side={side} position={[side === 'player' ? -FIGHTER_BASE_X : FIGHTER_BASE_X, 0, FIGHTER_BASE_Z]} onIntroComplete={onIntroComplete} />;
   }
   return (
     <ModelBoundary
       key={modelUrl + side}
-      fallback={<ProceduralFighter side={side} position={[side === 'player' ? -FIGHTER_BASE_X : FIGHTER_BASE_X, 0, FIGHTER_BASE_Z]} />}
-      onError={() => onModelStatus(`Không đọc được mô hình của ${label}. Đang tạm dùng mẫu 3D dự phòng cho bên đó.`)}
+      fallback={<ProceduralFighter side={side} position={[side === 'player' ? -FIGHTER_BASE_X : FIGHTER_BASE_X, 0, FIGHTER_BASE_Z]} onIntroComplete={onIntroComplete} />}
+      onError={() => { onModelStatus(`Không đọc được mô hình của ${label}. Đang tạm dùng mẫu 3D dự phòng cho bên đó.`); onIntroComplete(); }}
     >
       <UploadedModel url={modelUrl} side={side} onStatus={onModelStatus} reportStatus={side === 'player'} paused={paused} animationRecords={animationRecords} actionId={actionId} actionSlotId={actionSlotId} lungeId={lungeId} />
     </ModelBoundary>
   );
 }
 
-function ProceduralFighter({ side, position }: { side: FighterSide; position: [number, number, number] }) {
+function ProceduralFighter({ side, position, onIntroComplete }: { side: FighterSide; position: [number, number, number]; onIntroComplete: () => void }) {
+  useEffect(() => { const timer = window.setTimeout(onIntroComplete, INTRO_DURATION * 1000); return () => window.clearTimeout(timer); }, [onIntroComplete]);
   const isPlayer = side === 'player';
   const skin = '#f4b89a';
   const hair = '#2e211e';
@@ -285,7 +298,7 @@ function ProceduralFighter({ side, position }: { side: FighterSide; position: [n
   );
 }
 
-function removeRootMotion(clip: THREE.AnimationClip, includePelvisRotation = false, keepRelaxedArms = false): THREE.AnimationClip {
+function removeRootMotion(clip: THREE.AnimationClip, includePelvisRotation = false): THREE.AnimationClip {
   const rootNames = new Set(['root', 'hips', 'pelvis', 'armature', 'rootnode']);
   const tracks = clip.tracks.filter((track) => {
     const separator = track.name.lastIndexOf('.');
@@ -295,70 +308,12 @@ function removeRootMotion(clip: THREE.AnimationClip, includePelvisRotation = fal
       .replace(/[^a-z0-9]/gi, '')
       .toLowerCase();
     const property = track.name.slice(separator + 1).toLowerCase();
-    if (
-      keepRelaxedArms
-      && /^(left|right)(arm|upperarm|forearm|lowerarm|hand)$/.test(boneName)
-    ) return false;
     if (!rootNames.has(boneName)) return true;
     if (property === 'position') return false;
     if (includePelvisRotation && property === 'quaternion') return false;
     return true;
   });
   return new THREE.AnimationClip(clip.name, clip.duration, tracks);
-}
-
-function applyRelaxedArmPose(model: THREE.Object3D): void {
-  const normalize = (name: string) => name.replace(/^mixamorig:?/i, '').replace(/[^a-z0-9]/gi, '').toLowerCase();
-  const bones = new Map<string, THREE.Bone>();
-  model.traverse((object) => {
-    if ((object as THREE.Bone).isBone) bones.set(normalize(object.name), object as THREE.Bone);
-  });
-
-  model.updateMatrixWorld(true);
-  const bounds = new THREE.Box3().setFromObject(model);
-  const center = bounds.getCenter(new THREE.Vector3());
-
-  const rotateSegmentDown = (start: THREE.Bone | undefined, end: THREE.Bone | undefined, inwardAmount: number) => {
-    if (!start || !end) return;
-    model.updateMatrixWorld(true);
-    const startPosition = start.getWorldPosition(new THREE.Vector3());
-    const endPosition = end.getWorldPosition(new THREE.Vector3());
-    const currentDirection = endPosition.sub(startPosition).normalize();
-    const inward = center.clone().sub(startPosition);
-    inward.y = 0;
-    if (inward.lengthSq() < 1e-5) return;
-    inward.normalize();
-
-    const desiredDirection = new THREE.Vector3(0, -1, 0)
-      .add(inward.multiplyScalar(inwardAmount))
-      .normalize();
-    const worldDelta = new THREE.Quaternion().setFromUnitVectors(currentDirection, desiredDirection);
-    const currentWorldRotation = start.getWorldQuaternion(new THREE.Quaternion());
-    const desiredWorldRotation = worldDelta.multiply(currentWorldRotation);
-    const parentWorldRotation = start.parent
-      ? start.parent.getWorldQuaternion(new THREE.Quaternion())
-      : new THREE.Quaternion();
-    start.quaternion.copy(parentWorldRotation.invert().multiply(desiredWorldRotation));
-    model.updateMatrixWorld(true);
-  };
-
-  const armPairs = [
-    {
-      upper: bones.get('leftarm') ?? bones.get('leftupperarm'),
-      forearm: bones.get('leftforearm') ?? bones.get('leftlowerarm'),
-      hand: bones.get('lefthand'),
-    },
-    {
-      upper: bones.get('rightarm') ?? bones.get('rightupperarm'),
-      forearm: bones.get('rightforearm') ?? bones.get('rightlowerarm'),
-      hand: bones.get('righthand'),
-    },
-  ];
-
-  for (const arm of armPairs) {
-    if (arm.upper && arm.forearm) rotateSegmentDown(arm.upper, arm.forearm, 0.22);
-    if (arm.forearm && arm.hand) rotateSegmentDown(arm.forearm, arm.hand, 0.16);
-  }
 }
 
 async function loadAnimationRecord(record: AnimationRecord): Promise<THREE.AnimationClip | null> {
@@ -375,7 +330,7 @@ async function loadAnimationRecord(record: AnimationRecord): Promise<THREE.Anima
   }
 }
 
-function UploadedModel({ url, side, onStatus, reportStatus = false, paused, animationRecords, actionId, actionSlotId, lungeId }: UploadedModelProps) {
+function UploadedModel({ url, side, onStatus, onIntroComplete, reportStatus = false, paused, animationRecords, actionId, actionSlotId, lungeId }: UploadedModelProps) {
   const gltf = useGLTF(url) as unknown as { scene: THREE.Group; animations: THREE.AnimationClip[] };
   const model = useMemo(() => {
     const cloned = cloneSkinned(gltf.scene) as THREE.Group;
@@ -408,19 +363,36 @@ function UploadedModel({ url, side, onStatus, reportStatus = false, paused, anim
     };
   }, [model]);
 
-  useLayoutEffect(() => {
-    // Runs before paint so the uploaded character never flashes in its raw T-pose.
-    applyRelaxedArmPose(model);
-  }, [model]);
-
   // Load the animation clips saved in this character's 11 animation slots.
   const mixer = useMemo(() => new THREE.AnimationMixer(model), [model]);
+  const bindPose = useMemo(() => {
+    const bones: { bone: THREE.Bone; position: THREE.Vector3; quaternion: THREE.Quaternion; scale: THREE.Vector3 }[] = [];
+    model.traverse((object) => {
+      if ((object as THREE.Bone).isBone) {
+        const bone = object as THREE.Bone;
+        bones.push({ bone, position: bone.position.clone(), quaternion: bone.quaternion.clone(), scale: bone.scale.clone() });
+      }
+    });
+    return bones;
+  }, [model]);
+  const restoreBindPose = () => {
+    mixer.stopAllAction();
+    for (const item of bindPose) {
+      item.bone.position.copy(item.position);
+      item.bone.quaternion.copy(item.quaternion);
+      item.bone.scale.copy(item.scale);
+    }
+    model.updateMatrixWorld(true);
+  };
+
   const idleActionRef = useRef<THREE.AnimationAction | null>(null);
   const attackActionRef = useRef<THREE.AnimationAction | null>(null);
   const [slotClips, setSlotClips] = useState<Partial<Record<AnimationSlotId, THREE.AnimationClip>>>({});
+  const [clipsReady, setClipsReady] = useState(false);
 
   useEffect(() => {
     let active = true;
+    setClipsReady(false);
     const loadAll = async () => {
       const entries = await Promise.all(animationRecords
         .filter((record) => record.status === 'ready')
@@ -437,6 +409,7 @@ function UploadedModel({ url, side, onStatus, reportStatus = false, paused, anim
         if (clip) next[slotId] = clip;
       }
       setSlotClips(next);
+      setClipsReady(true);
     };
     void loadAll();
     return () => { active = false; };
@@ -450,7 +423,7 @@ function UploadedModel({ url, side, onStatus, reportStatus = false, paused, anim
     for (const clip of idleCandidates) {
       const binding = checkClipAgainstSkeleton(clip, model);
       if (binding.normalizedClip && binding.matchedTracks > 0) {
-        normalizedIdle = removeRootMotion(binding.normalizedClip, true, true);
+        normalizedIdle = removeRootMotion(binding.normalizedClip, true);
         break;
       }
       lastReason = binding.reason;
@@ -461,7 +434,7 @@ function UploadedModel({ url, side, onStatus, reportStatus = false, paused, anim
       return;
     }
 
-    // Layer the compact combat guard over idle clips so an idle file cannot leave the fighter in a T-pose.
+    // Use the uploaded Idle clip as authored, while filtering only whole-rig drift.
     const action = mixer.clipAction(normalizedIdle);
     action.reset().fadeIn(0.24).play();
     idleActionRef.current = action;
@@ -476,6 +449,13 @@ function UploadedModel({ url, side, onStatus, reportStatus = false, paused, anim
   }, [gltf.animations, mixer, model, slotClips.idle, onStatus, reportStatus]);
 
   const fighterRoot = useRef<THREE.Group>(null);
+  const introElapsedRef = useRef<number | null>(null);
+  const introStartedRef = useRef(false);
+  const introAnimationRef = useRef<THREE.AnimationAction | null>(null);
+  const introCompletionRef = useRef(onIntroComplete);
+  introCompletionRef.current = onIntroComplete;
+  const entryStartX = (side === 'player' ? -FIGHTER_BASE_X : FIGHTER_BASE_X)
+    - (side === 'player' ? 1 : -1) * INTRO_DISTANCE;
   const actionElapsedRef = useRef<number | null>(null);
   const attackAnimationRef = useRef<THREE.AnimationAction | null>(null);
   const approachAnimationRef = useRef<THREE.AnimationAction | null>(null);
@@ -486,6 +466,25 @@ function UploadedModel({ url, side, onStatus, reportStatus = false, paused, anim
   const baseX = side === 'player' ? -FIGHTER_BASE_X : FIGHTER_BASE_X;
   const attackDirection = side === 'player' ? 1 : -1;
   const isAttacker = lungeId !== null;
+
+  useEffect(() => {
+    if (!clipsReady || introStartedRef.current || !fighterRoot.current) return;
+    introStartedRef.current = true;
+    introElapsedRef.current = 0;
+    fighterRoot.current.position.set(entryStartX, 0, FIGHTER_BASE_Z);
+
+    const movementClip = slotClips.walk ?? slotClips.run ?? null;
+    if (movementClip) {
+      const binding = checkClipAgainstSkeleton(movementClip, model);
+      if (binding.ok && binding.normalizedClip) {
+        const walk = mixer.clipAction(removeRootMotion(binding.normalizedClip));
+        walk.reset();
+        walk.setLoop(THREE.LoopRepeat, Infinity);
+        walk.play();
+        introAnimationRef.current = walk;
+      }
+    }
+  }, [clipsReady, slotClips.walk, slotClips.run, mixer, model, entryStartX]);
 
   useEffect(() => {
     actionElapsedRef.current = actionId === null ? null : 0;
@@ -552,6 +551,30 @@ function UploadedModel({ url, side, onStatus, reportStatus = false, paused, anim
     }
 
     if (!fighterRoot.current) return;
+
+    if (introElapsedRef.current !== null) {
+      if (!paused) introElapsedRef.current += delta;
+      const progress = clamp01((introElapsedRef.current ?? 0) / INTRO_DURATION);
+      const eased = easeInOutCubic(progress);
+      fighterRoot.current.position.x = entryStartX + (baseX - entryStartX) * eased;
+      fighterRoot.current.position.y = 0;
+      fighterRoot.current.rotation.z = 0;
+
+      if (progress >= 1) {
+        fighterRoot.current.position.x = baseX;
+        introAnimationRef.current?.stop();
+        introAnimationRef.current = null;
+        if (idleActionRef.current) {
+          idleActionRef.current.reset().fadeIn(0.25).play();
+        } else {
+          restoreBindPose();
+        }
+        introElapsedRef.current = null;
+        introCompletionRef.current();
+      }
+      return;
+    }
+
     const elapsed = actionElapsedRef.current;
 
     if (elapsed === null || actionId === null) {
@@ -566,7 +589,7 @@ function UploadedModel({ url, side, onStatus, reportStatus = false, paused, anim
       if (elapsed < DASH_DURATION) {
         const approach = easeOutCubic(elapsed / DASH_DURATION);
         fighterRoot.current.position.x = baseX + attackDirection * FIGHTER_DASH_DISTANCE * approach;
-        fighterRoot.current.rotation.z = -attackDirection * 0.085 * approach;
+        fighterRoot.current.rotation.z = 0;
 
         if (!approachAnimationStartedRef.current && pendingApproachClipRef.current) {
           idleActionRef.current?.fadeOut(0.1);
@@ -579,7 +602,7 @@ function UploadedModel({ url, side, onStatus, reportStatus = false, paused, anim
         }
       } else if (elapsed < RETURN_START) {
         fighterRoot.current.position.x = baseX + attackDirection * FIGHTER_DASH_DISTANCE;
-        fighterRoot.current.rotation.z = -attackDirection * 0.11;
+        fighterRoot.current.rotation.z = 0;
       } else {
         if (approachAnimationRef.current) {
           approachAnimationRef.current.fadeOut(0.1);
@@ -588,7 +611,7 @@ function UploadedModel({ url, side, onStatus, reportStatus = false, paused, anim
         }
         const retreat = easeInOutCubic((elapsed - RETURN_START) / (ACTION_DURATION - RETURN_START));
         fighterRoot.current.position.x = baseX + attackDirection * FIGHTER_DASH_DISTANCE * (1 - retreat);
-        fighterRoot.current.rotation.z = -attackDirection * 0.11 * (1 - retreat);
+        fighterRoot.current.rotation.z = 0;
       }
 
       if (elapsed >= ATTACK_START && !attackAnimationStartedRef.current) {
@@ -622,8 +645,8 @@ function UploadedModel({ url, side, onStatus, reportStatus = false, paused, anim
           : 1 - easeInOutCubic((recoilElapsed - 0.14) / 0.62);
       // A readable hit reaction: shove backward, lean away and briefly lift the body.
       fighterRoot.current.position.x = baseX + recoilDirection * 0.58 * stagger;
-      fighterRoot.current.position.y = 0.11 * stagger;
-      fighterRoot.current.rotation.z = -recoilDirection * 0.24 * stagger;
+      fighterRoot.current.position.y = 0;
+      fighterRoot.current.rotation.z = 0;
 
       if (elapsed >= IMPACT_TIME && !attackAnimationStartedRef.current) {
         const clip = pendingAttackClipRef.current;
@@ -651,16 +674,19 @@ function UploadedModel({ url, side, onStatus, reportStatus = false, paused, anim
       approachAnimationRef.current?.stop();
       approachAnimationRef.current = null;
       if (idleActionRef.current) {
-        idleActionRef.current.reset().fadeIn(0.18).play();
+        idleActionRef.current.reset().fadeIn(0.24).play();
       } else {
-        mixer.stopAllAction();
-        applyRelaxedArmPose(model);
+        restoreBindPose();
       }
       actionElapsedRef.current = null;
       attackAnimationStartedRef.current = false;
       approachAnimationStartedRef.current = false;
     }
   });
+
+  useEffect(() => () => {
+    introAnimationRef.current?.stop();
+  }, []);
 
   useEffect(() => {
     if (!reportStatus) return;
@@ -670,7 +696,7 @@ function UploadedModel({ url, side, onStatus, reportStatus = false, paused, anim
   return (
     <group
       ref={fighterRoot}
-      position={[baseX, 0, FIGHTER_BASE_Z]}
+      position={[entryStartX, 0, FIGHTER_BASE_Z]}
       rotation={[0, side === 'player' ? Math.PI / 2 : -Math.PI / 2, 0]}
     >
       <mesh position={[0, 0.012, 0]} rotation={[-Math.PI / 2, 0, 0]} scale={[0.92, 0.44, 1]} renderOrder={-1}>
