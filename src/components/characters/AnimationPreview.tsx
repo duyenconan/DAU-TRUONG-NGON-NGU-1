@@ -21,8 +21,9 @@ async function loadClipFromBlob(blob: Blob, fileName: string | null): Promise<An
   try {
     if (fileName?.toLowerCase().endsWith('.fbx')) {
       const fbx = await new FBXLoader().loadAsync(temporaryUrl) as THREE.Group & { animations?: AnimationClip[] };
-      if (!fbx.animations?.length) throw new Error('File FBX không chứa animation clip.');
-      return fbx.animations[0];
+      const clip = fbx.animations?.[0];
+      if (!clip) throw new Error('File FBX không chứa animation clip.');
+      return clip;
     }
     const gltf = await new GLTFLoader().loadAsync(temporaryUrl);
     if (gltf.animations.length === 0) throw new Error('File không chứa hoạt ảnh nào.');
