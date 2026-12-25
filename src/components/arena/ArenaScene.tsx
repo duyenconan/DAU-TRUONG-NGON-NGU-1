@@ -31,6 +31,7 @@ type UploadedModelProps = {
   animationRecords: AnimationRecord[];
   actionId: number | null;
   actionSlotId: AnimationSlotId | null;
+  lungeId: number | null;
 };
 
 type ModelBoundaryProps = {
@@ -75,6 +76,7 @@ export function ArenaScene({ playerModelUrl, npcModelUrl, onModelStatus, paused,
           animationRecords={playerAnimations}
           actionId={battleAction?.id ?? null}
           actionSlotId={battleAction ? (battleAction.attacker === 'player' ? battleAction.attackerSlot : battleAction.defenderSlot) : null}
+          lungeId={battleAction?.attacker === 'player' ? battleAction.id : null}
         />
         <FighterSlot
           side="npc"
@@ -84,6 +86,7 @@ export function ArenaScene({ playerModelUrl, npcModelUrl, onModelStatus, paused,
           animationRecords={npcAnimations}
           actionId={battleAction?.id ?? null}
           actionSlotId={battleAction ? (battleAction.attacker === 'npc' ? battleAction.attackerSlot : battleAction.defenderSlot) : null}
+          lungeId={battleAction?.attacker === 'npc' ? battleAction.id : null}
         />
         {battleAction && (!battleAction.attackerSlot || battleAction.attackerSlot === 'palm') && (
           <MagicStrike key={battleAction.id} action={battleAction} paused={paused} />
@@ -208,7 +211,7 @@ function StoneArena() {
   );
 }
 
-function FighterSlot({ side, modelUrl, onModelStatus, paused, animationRecords, actionId, actionSlotId }: { side: FighterSide; modelUrl: string | null; onModelStatus: (status: string) => void; paused: boolean; animationRecords: AnimationRecord[]; actionId: number | null; actionSlotId: AnimationSlotId | null }) {
+function FighterSlot({ side, modelUrl, onModelStatus, paused, animationRecords, actionId, actionSlotId, lungeId }: { side: FighterSide; modelUrl: string | null; onModelStatus: (status: string) => void; paused: boolean; animationRecords: AnimationRecord[]; actionId: number | null; actionSlotId: AnimationSlotId | null; lungeId: number | null }) {
   const label = side === 'player' ? 'người chơi' : 'đối thủ';
   if (!modelUrl) {
     return <ProceduralFighter side={side} position={[side === 'player' ? -2.25 : 2.25, 0.28, 0]} />;
@@ -219,7 +222,7 @@ function FighterSlot({ side, modelUrl, onModelStatus, paused, animationRecords, 
       fallback={<ProceduralFighter side={side} position={[side === 'player' ? -2.25 : 2.25, 0.28, 0]} />}
       onError={() => onModelStatus(`Không đọc được mô hình của ${label}. Đang tạm dùng mẫu 3D dự phòng cho bên đó.`)}
     >
-      <UploadedModel url={modelUrl} side={side} onStatus={onModelStatus} reportStatus={side === 'player'} paused={paused} animationRecords={animationRecords} actionId={actionId} actionSlotId={actionSlotId} />
+      <UploadedModel url={modelUrl} side={side} onStatus={onModelStatus} reportStatus={side === 'player'} paused={paused} animationRecords={animationRecords} actionId={actionId} actionSlotId={actionSlotId} lungeId={lungeId} />
     </ModelBoundary>
   );
 }
@@ -307,7 +310,7 @@ async function loadAnimationRecord(record: AnimationRecord): Promise<THREE.Anima
   }
 }
 
-function UploadedModel({ url, side, onStatus, reportStatus = false, paused, animationRecords, actionId, actionSlotId }: UploadedModelProps) {
+function UploadedModel({ url, side, onStatus, reportStatus = false, paused, animationRecords, actionId, actionSlotId, lungeId }: UploadedModelProps) {
   const gltf = useGLTF(url) as unknown as { scene: THREE.Group; animations: THREE.AnimationClip[] };
   const model = useMemo(() => {
     const cloned = cloneSkinned(gltf.scene) as THREE.Group;
@@ -414,9 +417,9 @@ function UploadedModel({ url, side, onStatus, reportStatus = false, paused, anim
   const attackDirection = side === 'player' ? 1 : -1;
 
   useEffect(() => {
-    if (actionId === null) return;
+    if (lungeId === null) return;
     attackElapsed.current = 0;
-  }, [actionId]);
+  }, [lungeId]);
 
   useEffect(() => {
     if (actionId === null || !actionSlotId) return;
