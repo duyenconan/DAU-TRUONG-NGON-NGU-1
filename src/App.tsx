@@ -76,8 +76,9 @@ function shuffleQuestions(): Question[] {
   return [...questionBank].sort(() => Math.random() - 0.5);
 }
 
-function preferredAnimationSlot(records: AnimationRecord[], choices: AnimationSlotId[]): AnimationSlotId | null {
-  return choices.find((slotId) => records.some((record) => record.slotId === slotId && record.status === 'ready')) ?? null;
+function preferredAnimationSlot(records: AnimationRecord[], choices: AnimationSlotId[], sequence = 0): AnimationSlotId | null {
+  const available = choices.filter((slotId) => records.some((record) => record.slotId === slotId && record.status === 'ready'));
+  return available.length > 0 ? available[sequence % available.length] : null;
 }
 
 function App() {
@@ -217,11 +218,11 @@ function App() {
               id: battleActionRef.current,
               attacker: isCorrect ? 'player' : 'npc',
               attackerSlot: isCorrect
-                ? preferredAnimationSlot(playerAnimations, ['palm', 'punch', 'kick'])
-                : preferredAnimationSlot(npcAnimations, ['palm', 'punch', 'kick']),
+                ? preferredAnimationSlot(playerAnimations, ['palm', 'punch', 'kick'], battleActionRef.current)
+                : preferredAnimationSlot(npcAnimations, ['palm', 'punch', 'kick'], battleActionRef.current),
               defenderSlot: isCorrect
-                ? preferredAnimationSlot(npcAnimations, ['hit', 'block'])
-                : preferredAnimationSlot(playerAnimations, ['hit', 'block']),
+                ? preferredAnimationSlot(npcAnimations, ['hit', 'block'], battleActionRef.current)
+                : preferredAnimationSlot(playerAnimations, ['hit', 'block'], battleActionRef.current),
             });
             setScore(nextScore);
             setNpcHp(nextNpcHp);
