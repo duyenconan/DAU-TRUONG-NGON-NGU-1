@@ -1,6 +1,6 @@
 import { Component, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
-import { OrbitControls, useGLTF } from '@react-three/drei';
+import { useGLTF } from '@react-three/drei';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -12,7 +12,8 @@ import * as THREE from 'three';
 type FighterSide = 'player' | 'npc';
 
 const FIGHTER_BASE_X = 2.25;
-const FIGHTER_DASH_DISTANCE = 3.22;
+const FIGHTER_BASE_Z = 0.38;
+const FIGHTER_DASH_DISTANCE = 3.55;
 const DASH_DURATION = 0.44;
 const ATTACK_START = 0.52;
 const IMPACT_TIME = 0.82;
@@ -73,20 +74,31 @@ export function ArenaScene({ playerModelUrl, npcModelUrl, onModelStatus, paused,
         dpr={[1, 2]}
         camera={{ position: [0, 5.3, 10.5], fov: 39 }}
         gl={{ antialias: true, powerPreference: 'high-performance', alpha: true }}
+        onCreated={({ camera }) => {
+          camera.position.set(0, 5.3, 10.5);
+          camera.lookAt(0, 1.15, 0);
+          camera.updateProjectionMatrix();
+        }}
       >
         <ambientLight intensity={0.7} color="#fff2dc" />
         <hemisphereLight intensity={0.55} color="#d9f0ff" groundColor="#3d4834" />
         <directionalLight
           castShadow
           position={[-5, 9, 5]}
-          intensity={2.3}
+          intensity={1.9}
           color="#ffe0a3"
           shadow-mapSize={[2048, 2048]}
           shadow-camera-left={-10}
           shadow-camera-right={10}
           shadow-camera-top={10}
           shadow-camera-bottom={-10}
+          shadow-bias={-0.00015}
+          shadow-normalBias={0.025}
         />
+        <mesh receiveShadow rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.018, 0]}>
+          <planeGeometry args={[70, 70]} />
+          <shadowMaterial transparent opacity={0.26} />
+        </mesh>
         <FighterSlot
           side="player"
           modelUrl={playerModelUrl}
@@ -108,15 +120,7 @@ export function ArenaScene({ playerModelUrl, npcModelUrl, onModelStatus, paused,
           lungeId={battleAction?.attacker === 'npc' ? battleAction.id : null}
         />
         {battleAction && <PhysicalImpact key={battleAction.id} action={battleAction} paused={paused} />}
-        <OrbitControls
-          enablePan={false}
-          minDistance={7}
-          maxDistance={14}
-          minPolarAngle={0.8}
-          maxPolarAngle={1.45}
-          target={[0, 1.35, 0]}
-          makeDefault
-        />
+
       </Canvas>
     </div>
   );
@@ -168,7 +172,7 @@ function PhysicalImpact({ action, paused }: { action: Exclude<BattleAction, null
   });
 
   return (
-    <group position={[hitX, 1.55, 0.48]}>
+    <group position={[hitX, 1.55, FIGHTER_BASE_Z + 0.18]}>
       <mesh ref={flash} visible={false}>
         <sphereGeometry args={[0.2, 18, 16]} />
         <meshBasicMaterial color="#fff2d2" transparent opacity={1} toneMapped={false} />
@@ -200,12 +204,12 @@ function PhysicalImpact({ action, paused }: { action: Exclude<BattleAction, null
 function FighterSlot({ side, modelUrl, onModelStatus, paused, animationRecords, actionId, actionSlotId, lungeId }: { side: FighterSide; modelUrl: string | null; onModelStatus: (status: string) => void; paused: boolean; animationRecords: AnimationRecord[]; actionId: number | null; actionSlotId: AnimationSlotId | null; lungeId: number | null }) {
   const label = side === 'player' ? 'người chơi' : 'đối thủ';
   if (!modelUrl) {
-    return <ProceduralFighter side={side} position={[side === 'player' ? -FIGHTER_BASE_X : FIGHTER_BASE_X, 0.28, 0]} />;
+    return <ProceduralFighter side={side} position={[side === 'player' ? -FIGHTER_BASE_X : FIGHTER_BASE_X, 0, FIGHTER_BASE_Z]} />;
   }
   return (
     <ModelBoundary
       key={modelUrl + side}
-      fallback={<ProceduralFighter side={side} position={[side === 'player' ? -FIGHTER_BASE_X : FIGHTER_BASE_X, 0.28, 0]} />}
+      fallback={<ProceduralFighter side={side} position={[side === 'player' ? -FIGHTER_BASE_X : FIGHTER_BASE_X, 0, FIGHTER_BASE_Z]} />}
       onError={() => onModelStatus(`Không đọc được mô hình của ${label}. Đang tạm dùng mẫu 3D dự phòng cho bên đó.`)}
     >
       <UploadedModel url={modelUrl} side={side} onStatus={onModelStatus} reportStatus={side === 'player'} paused={paused} animationRecords={animationRecords} actionId={actionId} actionSlotId={actionSlotId} lungeId={lungeId} />
@@ -415,7 +419,10 @@ function UploadedModel({ url, side, onStatus, reportStatus = false, paused, anim
     approachAnimationRef.current?.stop();
     approachAnimationRef.current = null;
 
-    if (actionId !== null) idleActionRef.current?.reset().fadeIn(0.12).play();
+    if (actionId !== null) {
+      if (idleActionRef.current) idleActionRef.current.reset().fadeIn(0.12).play();
+      else mixer.stopAllAction();
+    }
   }, [actionId, mixer]);
 
   useEffect(() => {
@@ -467,7 +474,7 @@ function UploadedModel({ url, side, onStatus, reportStatus = false, paused, anim
 
     if (elapsed === null || actionId === null) {
       fighterRoot.current.position.x = baseX;
-      fighterRoot.current.position.y = 0.28;
+      fighterRoot.current.position.y = 0;
       fighterRoot.current.rotation.z = 0;
       return;
     }
@@ -561,7 +568,13 @@ function UploadedModel({ url, side, onStatus, reportStatus = false, paused, anim
       attackAnimationRef.current = null;
       approachAnimationRef.current?.stop();
       approachAnimationRef.current = null;
-      idleActionRef.current?.reset().fadeIn(0.18).play();
+      if (idleActionRef.current) {
+        idleActionRef.current.reset().fadeIn(0.18).play();
+      } else {
+        // No Idle animation uploaded: restore the GLB's original saved pose, not the attack's last frame.
+        mixer.stopAllAction();
+        model.updateMatrixWorld(true);
+      }
       actionElapsedRef.current = null;
       attackAnimationStartedRef.current = false;
       approachAnimationStartedRef.current = false;
@@ -576,7 +589,7 @@ function UploadedModel({ url, side, onStatus, reportStatus = false, paused, anim
   return (
     <group
       ref={fighterRoot}
-      position={[baseX, 0.28, 0]}
+      position={[baseX, 0, FIGHTER_BASE_Z]}
       rotation={[0, side === 'player' ? Math.PI / 2 : -Math.PI / 2, 0]}
     >
       <group position={modelPlacement.offset} scale={modelPlacement.scale}>
