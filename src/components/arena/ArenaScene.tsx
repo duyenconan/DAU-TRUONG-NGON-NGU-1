@@ -370,13 +370,28 @@ function UploadedModel({ url, side, onStatus, reportStatus = false, paused, anim
   }, [animationRecords]);
 
   useEffect(() => {
-    const idleClip = slotClips.idle ?? gltf.animations[0];
-    if (!idleClip) return;
+    const idleCandidates = slotClips.idle
+      ? [slotClips.idle, ...gltf.animations]
+      : gltf.animations;
+    let normalizedIdle: THREE.AnimationClip | null = null;
+    let lastReason = 'Chưa có hoạt ảnh đứng yên tương thích.';
 
-    const idleBinding = checkClipAgainstSkeleton(idleClip, model);
-    const normalizedIdle = idleBinding.normalizedClip ?? (slotClips.idle ? null : idleClip);
+    for (const clip of idleCandidates) {
+      const binding = checkClipAgainstSkeleton(clip, model);
+      if (binding.normalizedClip) {
+        normalizedIdle = binding.normalizedClip;
+        break;
+      }
+      // The model's own embedded GLB clip can be used as a final fallback.
+      if (gltf.animations.includes(clip)) {
+        normalizedIdle = clip;
+        break;
+      }
+      lastReason = binding.reason;
+    }
+
     if (!normalizedIdle) {
-      if (reportStatus) onStatus(`Không khớp xương cho hoạt ảnh đứng yên: ${idleBinding.reason}`);
+      if (reportStatus) onStatus(`Không khớp xương cho hoạt ảnh đứng yên: ${lastReason}`);
       return;
     }
 
