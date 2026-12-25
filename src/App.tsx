@@ -393,7 +393,7 @@ function BattleScreen({ question, questionNumber, totalQuestions, playerHp, npcH
 
   return (
     <section className="battle-3d-screen">
-      <ArenaScene playerModelUrl={playerModelUrl} npcModelUrl={npcModelUrl} onModelStatus={handleModelStatus} />
+      <ArenaScene playerModelUrl={playerModelUrl} npcModelUrl={npcModelUrl} onModelStatus={handleModelStatus} paused={paused} />
       <div className="arena-vignette" />
       <header className="battle-header arena-header">
         <div className="battle-brand"><div className="brand-seal small"><Swords size={17} /></div><span>ĐẤU TRƯỜNG <b>NGÔN NGỮ</b></span></div>
@@ -454,7 +454,7 @@ function BattleScreen({ question, questionNumber, totalQuestions, playerHp, npcH
               <button
                 key={option}
                 className={`answer-button ${stateClass}`}
-                disabled={isAnswered || battleOver}
+                disabled={isAnswered || battleOver || paused}
                 onClick={() => onAnswer(index)}
               >
                 <span>{String.fromCharCode(65 + index)}</span>
