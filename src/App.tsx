@@ -218,11 +218,11 @@ function App() {
               id: battleActionRef.current,
               attacker: isCorrect ? 'player' : 'npc',
               attackerSlot: isCorrect
-                ? preferredAnimationSlot(playerAnimations, ['palm', 'punch', 'kick'], battleActionRef.current)
-                : preferredAnimationSlot(npcAnimations, ['palm', 'punch', 'kick'], battleActionRef.current),
+                ? preferredAnimationSlot(playerAnimations, ['palm', 'punch', 'kick'])
+                : preferredAnimationSlot(npcAnimations, ['palm', 'punch', 'kick']),
               defenderSlot: isCorrect
-                ? preferredAnimationSlot(npcAnimations, ['hit', 'block'], battleActionRef.current)
-                : preferredAnimationSlot(playerAnimations, ['hit', 'block'], battleActionRef.current),
+                ? preferredAnimationSlot(npcAnimations, ['hit', 'block'])
+                : preferredAnimationSlot(playerAnimations, ['hit', 'block']),
             });
             setScore(nextScore);
             setNpcHp(nextNpcHp);
