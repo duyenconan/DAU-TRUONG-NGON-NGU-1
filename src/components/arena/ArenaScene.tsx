@@ -278,7 +278,7 @@ function ProceduralFighter({ side, position }: { side: FighterSide; position: [n
   const accent = isPlayer ? '#c97759' : '#547d63';
 
   return (
-    <group position={position} rotation={[0, isPlayer ? -Math.PI / 2 : Math.PI / 2, 0]}>
+    <group position={position} rotation={[0, isPlayer ? Math.PI / 2 : -Math.PI / 2, 0]}>
       <mesh castShadow receiveShadow position={[0, 0.15, 0]}>
         <cylinderGeometry args={[0.5, 0.6, 0.08, 18]} />
         <meshStandardMaterial color="#624a39" roughness={0.85} />
