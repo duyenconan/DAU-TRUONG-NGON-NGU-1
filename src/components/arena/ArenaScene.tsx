@@ -285,7 +285,7 @@ function ProceduralFighter({ side, position }: { side: FighterSide; position: [n
   );
 }
 
-function removeRootMotion(clip: THREE.AnimationClip, includePelvisRotation = false): THREE.AnimationClip {
+function removeRootMotion(clip: THREE.AnimationClip, includePelvisRotation = false, keepRelaxedArms = false): THREE.AnimationClip {
   const rootNames = new Set(['root', 'hips', 'pelvis', 'armature', 'rootnode']);
   const tracks = clip.tracks.filter((track) => {
     const separator = track.name.lastIndexOf('.');
@@ -295,6 +295,10 @@ function removeRootMotion(clip: THREE.AnimationClip, includePelvisRotation = fal
       .replace(/[^a-z0-9]/gi, '')
       .toLowerCase();
     const property = track.name.slice(separator + 1).toLowerCase();
+    if (
+      keepRelaxedArms
+      && /^(left|right)(arm|upperarm|forearm|lowerarm|hand)$/.test(boneName)
+    ) return false;
     if (!rootNames.has(boneName)) return true;
     if (property === 'position') return false;
     if (includePelvisRotation && property === 'quaternion') return false;
@@ -446,7 +450,7 @@ function UploadedModel({ url, side, onStatus, reportStatus = false, paused, anim
     for (const clip of idleCandidates) {
       const binding = checkClipAgainstSkeleton(clip, model);
       if (binding.normalizedClip && binding.matchedTracks > 0) {
-        normalizedIdle = removeRootMotion(binding.normalizedClip, true);
+        normalizedIdle = removeRootMotion(binding.normalizedClip, true, true);
         break;
       }
       lastReason = binding.reason;
