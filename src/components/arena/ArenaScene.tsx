@@ -478,14 +478,14 @@ function UploadedModel({ url, side, onStatus, onIntroComplete, reportStatus = fa
     introAnimationRef.current = null;
     if (idleActionRef.current) idleActionRef.current.stop();
 
-    const movementClip = slotClips.walk ?? slotClips.run ?? null;
+    const movementClip = slotClips.walk ?? slotClips.run ?? gltf.animations.find((clip) => /walk|run/i.test(clip.name)) ?? null;
     if (movementClip) {
       const binding = checkClipAgainstSkeleton(movementClip, model);
       if (binding.ok && binding.normalizedClip) {
         const walk = mixer.clipAction(removeRootMotion(binding.normalizedClip));
         walk.reset();
         walk.setLoop(THREE.LoopRepeat, Infinity);
-        walk.play();
+        walk.fadeIn(0.2).play();
         introAnimationRef.current = walk;
       }
     }
@@ -567,7 +567,7 @@ function UploadedModel({ url, side, onStatus, onIntroComplete, reportStatus = fa
 
       if (progress >= 1) {
         fighterRoot.current.position.x = baseX;
-        introAnimationRef.current?.stop();
+        introAnimationRef.current?.fadeOut(0.18).stop();
         introAnimationRef.current = null;
         if (idleActionRef.current) {
           idleActionRef.current.reset().fadeIn(0.25).play();
