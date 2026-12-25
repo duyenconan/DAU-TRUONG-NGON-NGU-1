@@ -10,6 +10,7 @@ type ArenaSceneProps = {
   playerModelUrl: string | null;
   npcModelUrl: string | null;
   onModelStatus: (status: string) => void;
+  paused: boolean;
 };
 
 type UploadedModelProps = {
@@ -17,6 +18,7 @@ type UploadedModelProps = {
   side: FighterSide;
   onStatus: (status: string) => void;
   reportStatus?: boolean;
+  paused: boolean;
 };
 
 type ModelBoundaryProps = {
@@ -27,7 +29,7 @@ type ModelBoundaryProps = {
 
 type ModelBoundaryState = { hasError: boolean };
 
-export function ArenaScene({ playerModelUrl, npcModelUrl, onModelStatus }: ArenaSceneProps) {
+export function ArenaScene({ playerModelUrl, npcModelUrl, onModelStatus, paused }: ArenaSceneProps) {
   return (
     <div className="arena-canvas-shell">
       <Canvas
@@ -53,8 +55,8 @@ export function ArenaScene({ playerModelUrl, npcModelUrl, onModelStatus }: Arena
         />
         <ReferenceBackdrop />
         <StoneArena />
-        <FighterSlot side="player" modelUrl={playerModelUrl} onModelStatus={onModelStatus} />
-        <FighterSlot side="npc" modelUrl={npcModelUrl} onModelStatus={onModelStatus} />
+        <FighterSlot side="player" modelUrl={playerModelUrl} onModelStatus={onModelStatus} paused={paused} />
+        <FighterSlot side="npc" modelUrl={npcModelUrl} onModelStatus={onModelStatus} paused={paused} />
         <OrbitControls
           enablePan={false}
           minDistance={7}
@@ -124,7 +126,7 @@ function StoneArena() {
   );
 }
 
-function FighterSlot({ side, modelUrl, onModelStatus }: { side: FighterSide; modelUrl: string | null; onModelStatus: (status: string) => void }) {
+function FighterSlot({ side, modelUrl, onModelStatus, paused }: { side: FighterSide; modelUrl: string | null; onModelStatus: (status: string) => void; paused: boolean }) {
   const label = side === 'player' ? 'người chơi' : 'đối thủ';
   if (!modelUrl) {
     return <ProceduralFighter side={side} position={[side === 'player' ? -2.25 : 2.25, 0.28, 0]} />;
@@ -135,7 +137,7 @@ function FighterSlot({ side, modelUrl, onModelStatus }: { side: FighterSide; mod
       fallback={<ProceduralFighter side={side} position={[side === 'player' ? -2.25 : 2.25, 0.28, 0]} />}
       onError={() => onModelStatus(`Không đọc được mô hình của ${label}. Đang tạm dùng mẫu 3D dự phòng cho bên đó.`)}
     >
-      <UploadedModel url={modelUrl} side={side} onStatus={onModelStatus} reportStatus={side === 'player'} />
+      <UploadedModel url={modelUrl} side={side} onStatus={onModelStatus} reportStatus={side === 'player'} paused={paused} />
     </ModelBoundary>
   );
 }
@@ -209,7 +211,7 @@ function ProceduralFighter({ side, position }: { side: FighterSide; position: [n
   );
 }
 
-function UploadedModel({ url, side, onStatus, reportStatus = false }: UploadedModelProps) {
+function UploadedModel({ url, side, onStatus, reportStatus = false, paused }: UploadedModelProps) {
   const gltf = useGLTF(url) as unknown as { scene: THREE.Group; animations: THREE.AnimationClip[] };
   const model = useMemo(() => {
     const cloned = cloneSkinned(gltf.scene) as THREE.Group;
@@ -260,8 +262,8 @@ function UploadedModel({ url, side, onStatus, reportStatus = false }: UploadedMo
   }, [gltf.animations, mixer, model]);
 
   useFrame((_, delta) => {
-    mixer.update(delta);
-  });
+    if (!paused) mixer.update(delta);
+  }, [mixer, paused]);
 
   useEffect(() => {
     if (!reportStatus) return;
