@@ -72,7 +72,7 @@ export function ArenaScene({ playerModelUrl, npcModelUrl, onModelStatus, paused,
       <Canvas
         shadows
         dpr={[1, 2]}
-        camera={{ position: [8.6, 5.2, 9.2], fov: 39 }}
+        camera={{ position: [0, 5.3, 10.5], fov: 39 }}
         gl={{ antialias: true, powerPreference: 'high-performance' }}
       >
         <color attach="background" args={['#78907b']} />
