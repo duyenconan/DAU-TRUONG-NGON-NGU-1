@@ -14,9 +14,8 @@ type FighterSide = 'player' | 'npc';
 const FIGHTER_BASE_X = 2.25;
 const FIGHTER_DASH_DISTANCE = 1.28;
 const DASH_DURATION = 0.44;
-const CAST_START = 0.52;
-const PROJECTILE_TRAVEL = 0.42;
-const IMPACT_TIME = CAST_START + PROJECTILE_TRAVEL;
+const ATTACK_START = 0.52;
+const IMPACT_TIME = 0.82;
 const RETURN_START = 1.18;
 const ACTION_DURATION = 1.72;
 
@@ -112,9 +111,6 @@ export function ArenaScene({ playerModelUrl, npcModelUrl, onModelStatus, paused,
           actionSlotId={battleAction ? (battleAction.attacker === 'npc' ? battleAction.attackerSlot : battleAction.defenderSlot) : null}
           lungeId={battleAction?.attacker === 'npc' ? battleAction.id : null}
         />
-        {battleAction && (
-          <MagicStrike key={battleAction.id} action={battleAction} paused={paused} />
-        )}
         <OrbitControls
           enablePan={false}
           minDistance={7}
@@ -129,75 +125,6 @@ export function ArenaScene({ playerModelUrl, npcModelUrl, onModelStatus, paused,
   );
 }
 
-
-function MagicStrike({ action, paused }: { action: Exclude<BattleAction, null>; paused: boolean }) {
-  const projectile = useRef<THREE.Group>(null);
-  const impactRing = useRef<THREE.Mesh>(null);
-  const impactCore = useRef<THREE.Mesh>(null);
-  const elapsed = useRef(0);
-  const direction = action.attacker === 'player' ? 1 : -1;
-  const attackerBaseX = action.attacker === 'player' ? -FIGHTER_BASE_X : FIGHTER_BASE_X;
-  const defenderBaseX = -attackerBaseX;
-  // Spawn at the attacker's hand after the dash and end at the near side of the opponent.
-  const fromX = attackerBaseX + direction * (FIGHTER_DASH_DISTANCE + 0.42);
-  const toX = defenderBaseX - direction * 0.66;
-  const glow = action.attacker === 'player' ? '#f2c45e' : '#e77d88';
-
-  useFrame((_, delta) => {
-    if (paused) return;
-    elapsed.current += delta;
-    const castElapsed = elapsed.current - CAST_START;
-    const travel = clamp01(castElapsed / PROJECTILE_TRAVEL);
-    const easedTravel = easeOutCubic(travel);
-    const casting = castElapsed >= 0 && castElapsed < PROJECTILE_TRAVEL;
-
-    if (projectile.current) {
-      projectile.current.visible = casting;
-      if (casting) {
-        projectile.current.position.x = fromX + (toX - fromX) * easedTravel;
-        projectile.current.position.y = 1.52 + Math.sin(travel * Math.PI) * 0.18;
-        projectile.current.rotation.z = direction * -0.08;
-      }
-    }
-
-    const burstElapsed = elapsed.current - IMPACT_TIME;
-    const burst = clamp01(burstElapsed / 0.48);
-    if (impactRing.current) {
-      impactRing.current.visible = burstElapsed >= 0 && burstElapsed < 0.48;
-      impactRing.current.scale.setScalar(0.35 + easeOutCubic(burst) * 1.75);
-      (impactRing.current.material as THREE.MeshStandardMaterial).opacity = 1 - burst;
-    }
-    if (impactCore.current) {
-      impactCore.current.visible = burstElapsed >= 0 && burstElapsed < 0.3;
-      impactCore.current.scale.setScalar(0.55 + easeOutCubic(clamp01(burstElapsed / 0.3)) * 1.65);
-      (impactCore.current.material as THREE.MeshStandardMaterial).opacity = 1 - clamp01(burstElapsed / 0.3);
-    }
-  });
-
-  return (
-    <>
-      <group ref={projectile} position={[fromX, 1.52, 0]} visible={false}>
-        <mesh>
-          <sphereGeometry args={[0.16, 22, 18]} />
-          <meshStandardMaterial color={glow} emissive={glow} emissiveIntensity={4.2} toneMapped={false} />
-        </mesh>
-        <mesh scale={[2.5, 0.34, 0.34]}>
-          <sphereGeometry args={[0.17, 18, 14]} />
-          <meshStandardMaterial color={glow} emissive={glow} emissiveIntensity={2.8} transparent opacity={0.78} toneMapped={false} />
-        </mesh>
-        <pointLight color={glow} intensity={3.6} distance={3.8} />
-      </group>
-      <mesh ref={impactRing} position={[toX, 1.5, 0]} rotation={[0, Math.PI / 2, 0]} visible={false}>
-        <torusGeometry args={[0.32, 0.06, 12, 28]} />
-        <meshStandardMaterial color={glow} emissive={glow} emissiveIntensity={3.2} transparent opacity={1} toneMapped={false} />
-      </mesh>
-      <mesh ref={impactCore} position={[toX, 1.5, 0]} visible={false}>
-        <sphereGeometry args={[0.2, 18, 16]} />
-        <meshStandardMaterial color="#fff2c6" emissive={glow} emissiveIntensity={4.5} transparent opacity={1} toneMapped={false} />
-      </mesh>
-    </>
-  );
-}
 
 function ReferenceBackdrop() {
   const texture = useTexture('/越南古村武术祭坛晨曦 copy.png');
@@ -535,7 +462,7 @@ function UploadedModel({ url, side, onStatus, reportStatus = false, paused, anim
     }
 
     if (isAttacker) {
-      // Rush in, hold close during the palm strike, then return to guard.
+      // Rush in, hold close during the physical strike, then return to guard.
       if (elapsed < DASH_DURATION) {
         const approach = easeOutCubic(elapsed / DASH_DURATION);
         fighterRoot.current.position.x = baseX + attackDirection * FIGHTER_DASH_DISTANCE * approach;
@@ -561,7 +488,7 @@ function UploadedModel({ url, side, onStatus, reportStatus = false, paused, anim
         fighterRoot.current.position.x = baseX + attackDirection * FIGHTER_DASH_DISTANCE * (1 - retreat);
       }
 
-      if (elapsed >= CAST_START && !attackAnimationStartedRef.current) {
+      if (elapsed >= ATTACK_START && !attackAnimationStartedRef.current) {
         if (approachAnimationRef.current) {
           approachAnimationRef.current.fadeOut(0.1);
           approachAnimationRef.current.stop();
@@ -582,7 +509,7 @@ function UploadedModel({ url, side, onStatus, reportStatus = false, paused, anim
         }
       }
     } else {
-      // The defender reacts when the incoming spell reaches their chest.
+      // The defender reacts when the incoming strike connects.
       const recoilElapsed = elapsed - IMPACT_TIME;
       const recoilDirection = side === 'player' ? -1 : 1;
       if (recoilElapsed < 0) {
