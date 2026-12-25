@@ -439,10 +439,8 @@ function UploadedModel({ url, side, onStatus, reportStatus = false, paused, anim
       return;
     }
 
-    const idleTracksBothArms = normalizedIdle.tracks.some((track) => /leftarm|leftupperarm/i.test(track.name))
-      && normalizedIdle.tracks.some((track) => /rightarm|rightupperarm/i.test(track.name));
-    // If the idle file animates the body but leaves either arm in a T-pose, blend in the guard posture.
-    guardPoseActiveRef.current = !idleTracksBothArms;
+    // Layer the compact combat guard over idle clips so an idle file cannot leave the fighter in a T-pose.
+    guardPoseActiveRef.current = true;
     const action = mixer.clipAction(normalizedIdle);
     action.reset().fadeIn(0.24).play();
     idleActionRef.current = action;
