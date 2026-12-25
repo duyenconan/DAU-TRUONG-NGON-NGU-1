@@ -237,7 +237,7 @@ function App() {
               setQuestionIndex((index) => index + 1);
               setAnsweredIndex(null);
               setFeedback(null);
-            }, 1400);
+            }, 1850);
           }}
           onTimeout={() => {
             if (answeredIndex !== null || battleOver || paused) return;
@@ -262,7 +262,7 @@ function App() {
               setQuestionIndex((index) => index + 1);
               setAnsweredIndex(null);
               setFeedback(null);
-            }, 1400);
+            }, 1850);
           }}
           playerModelUrl={playerModelUrl}
           npcModelUrl={npcModelUrl}
