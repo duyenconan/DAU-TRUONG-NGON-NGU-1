@@ -10,6 +10,30 @@ import type { AnimationSlotId } from '@/lib/animationSlots';
 import * as THREE from 'three';
 
 type FighterSide = 'player' | 'npc';
+
+const FIGHTER_BASE_X = 2.25;
+const FIGHTER_DASH_DISTANCE = 1.28;
+const DASH_DURATION = 0.44;
+const CAST_START = 0.52;
+const PROJECTILE_TRAVEL = 0.42;
+const IMPACT_TIME = CAST_START + PROJECTILE_TRAVEL;
+const RETURN_START = 1.18;
+const ACTION_DURATION = 1.72;
+
+function clamp01(value: number): number {
+  return Math.max(0, Math.min(1, value));
+}
+
+function easeOutCubic(value: number): number {
+  const t = clamp01(value);
+  return 1 - Math.pow(1 - t, 3);
+}
+
+function easeInOutCubic(value: number): number {
+  const t = clamp01(value);
+  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+}
+
 type BattleAction = { id: number; attacker: FighterSide; attackerSlot: AnimationSlotId | null; defenderSlot: AnimationSlotId | null } | null;
 
 type ArenaSceneProps = {
@@ -108,49 +132,68 @@ export function ArenaScene({ playerModelUrl, npcModelUrl, onModelStatus, paused,
 
 function MagicStrike({ action, paused }: { action: Exclude<BattleAction, null>; paused: boolean }) {
   const projectile = useRef<THREE.Group>(null);
-  const impact = useRef<THREE.Mesh>(null);
+  const impactRing = useRef<THREE.Mesh>(null);
+  const impactCore = useRef<THREE.Mesh>(null);
   const elapsed = useRef(0);
-  const fromX = action.attacker === 'player' ? -1.45 : 1.45;
-  const toX = action.attacker === 'player' ? 1.45 : -1.45;
+  const direction = action.attacker === 'player' ? 1 : -1;
+  const attackerBaseX = action.attacker === 'player' ? -FIGHTER_BASE_X : FIGHTER_BASE_X;
+  const defenderBaseX = -attackerBaseX;
+  // Spawn at the attacker's hand after the dash and end at the near side of the opponent.
+  const fromX = attackerBaseX + direction * (FIGHTER_DASH_DISTANCE + 0.42);
+  const toX = defenderBaseX - direction * 0.66;
   const glow = action.attacker === 'player' ? '#f2c45e' : '#e77d88';
 
   useFrame((_, delta) => {
     if (paused) return;
     elapsed.current += delta;
-    const travel = Math.min(elapsed.current / 0.46, 1);
-    const eased = 1 - Math.pow(1 - travel, 2);
+    const castElapsed = elapsed.current - CAST_START;
+    const travel = clamp01(castElapsed / PROJECTILE_TRAVEL);
+    const easedTravel = easeOutCubic(travel);
+    const casting = castElapsed >= 0 && castElapsed < PROJECTILE_TRAVEL;
 
     if (projectile.current) {
-      projectile.current.position.x = fromX + (toX - fromX) * eased;
-      projectile.current.position.y = 1.48 + Math.sin(travel * Math.PI) * 0.22;
-      projectile.current.visible = travel < 1;
+      projectile.current.visible = casting;
+      if (casting) {
+        projectile.current.position.x = fromX + (toX - fromX) * easedTravel;
+        projectile.current.position.y = 1.52 + Math.sin(travel * Math.PI) * 0.18;
+        projectile.current.rotation.z = direction * -0.08;
+      }
     }
 
-    if (impact.current) {
-      const burst = Math.max(0, Math.min((elapsed.current - 0.42) / 0.34, 1));
-      impact.current.scale.setScalar(0.55 + burst * 1.55);
-      const material = impact.current.material as THREE.MeshStandardMaterial;
-      material.opacity = 1 - burst;
-      impact.current.visible = elapsed.current >= 0.42 && burst < 1;
+    const burstElapsed = elapsed.current - IMPACT_TIME;
+    const burst = clamp01(burstElapsed / 0.48);
+    if (impactRing.current) {
+      impactRing.current.visible = burstElapsed >= 0 && burstElapsed < 0.48;
+      impactRing.current.scale.setScalar(0.35 + easeOutCubic(burst) * 1.75);
+      (impactRing.current.material as THREE.MeshStandardMaterial).opacity = 1 - burst;
+    }
+    if (impactCore.current) {
+      impactCore.current.visible = burstElapsed >= 0 && burstElapsed < 0.3;
+      impactCore.current.scale.setScalar(0.55 + easeOutCubic(clamp01(burstElapsed / 0.3)) * 1.65);
+      (impactCore.current.material as THREE.MeshStandardMaterial).opacity = 1 - clamp01(burstElapsed / 0.3);
     }
   });
 
   return (
     <>
-      <group ref={projectile} position={[fromX, 1.48, 0]}>
+      <group ref={projectile} position={[fromX, 1.52, 0]} visible={false}>
         <mesh>
-          <sphereGeometry args={[0.17, 18, 18]} />
-          <meshStandardMaterial color={glow} emissive={glow} emissiveIntensity={3.2} toneMapped={false} />
+          <sphereGeometry args={[0.16, 22, 18]} />
+          <meshStandardMaterial color={glow} emissive={glow} emissiveIntensity={4.2} toneMapped={false} />
         </mesh>
-        <mesh scale={[1.9, 0.34, 0.34]}>
-          <sphereGeometry args={[0.18, 16, 12]} />
-          <meshStandardMaterial color={glow} emissive={glow} emissiveIntensity={2.1} transparent opacity={0.82} toneMapped={false} />
+        <mesh scale={[2.5, 0.34, 0.34]}>
+          <sphereGeometry args={[0.17, 18, 14]} />
+          <meshStandardMaterial color={glow} emissive={glow} emissiveIntensity={2.8} transparent opacity={0.78} toneMapped={false} />
         </mesh>
-        <pointLight color={glow} intensity={2.8} distance={3.2} />
+        <pointLight color={glow} intensity={3.6} distance={3.8} />
       </group>
-      <mesh ref={impact} position={[toX, 1.48, 0]} rotation={[0, Math.PI / 2, 0]} visible={false}>
-        <torusGeometry args={[0.3, 0.055, 10, 24]} />
-        <meshStandardMaterial color={glow} emissive={glow} emissiveIntensity={2.6} transparent opacity={1} toneMapped={false} />
+      <mesh ref={impactRing} position={[toX, 1.5, 0]} rotation={[0, Math.PI / 2, 0]} visible={false}>
+        <torusGeometry args={[0.32, 0.06, 12, 28]} />
+        <meshStandardMaterial color={glow} emissive={glow} emissiveIntensity={3.2} transparent opacity={1} toneMapped={false} />
+      </mesh>
+      <mesh ref={impactCore} position={[toX, 1.5, 0]} visible={false}>
+        <sphereGeometry args={[0.2, 18, 16]} />
+        <meshStandardMaterial color="#fff2c6" emissive={glow} emissiveIntensity={4.5} transparent opacity={1} toneMapped={false} />
       </mesh>
     </>
   );
@@ -214,12 +257,12 @@ function StoneArena() {
 function FighterSlot({ side, modelUrl, onModelStatus, paused, animationRecords, actionId, actionSlotId, lungeId }: { side: FighterSide; modelUrl: string | null; onModelStatus: (status: string) => void; paused: boolean; animationRecords: AnimationRecord[]; actionId: number | null; actionSlotId: AnimationSlotId | null; lungeId: number | null }) {
   const label = side === 'player' ? 'người chơi' : 'đối thủ';
   if (!modelUrl) {
-    return <ProceduralFighter side={side} position={[side === 'player' ? -2.25 : 2.25, 0.28, 0]} />;
+    return <ProceduralFighter side={side} position={[side === 'player' ? -FIGHTER_BASE_X : FIGHTER_BASE_X, 0.28, 0]} />;
   }
   return (
     <ModelBoundary
       key={modelUrl + side}
-      fallback={<ProceduralFighter side={side} position={[side === 'player' ? -2.25 : 2.25, 0.28, 0]} />}
+      fallback={<ProceduralFighter side={side} position={[side === 'player' ? -FIGHTER_BASE_X : FIGHTER_BASE_X, 0.28, 0]} />}
       onError={() => onModelStatus(`Không đọc được mô hình của ${label}. Đang tạm dùng mẫu 3D dự phòng cho bên đó.`)}
     >
       <UploadedModel url={modelUrl} side={side} onStatus={onModelStatus} reportStatus={side === 'player'} paused={paused} animationRecords={animationRecords} actionId={actionId} actionSlotId={actionSlotId} lungeId={lungeId} />
@@ -413,7 +456,7 @@ function UploadedModel({ url, side, onStatus, reportStatus = false, paused, anim
 
   const fighterRoot = useRef<THREE.Group>(null);
   const attackElapsed = useRef<number | null>(null);
-  const baseX = side === 'player' ? -2.25 : 2.25;
+  const baseX = side === 'player' ? -FIGHTER_BASE_X : FIGHTER_BASE_X;
   const attackDirection = side === 'player' ? 1 : -1;
 
   useEffect(() => {
@@ -485,7 +528,7 @@ function UploadedModel({ url, side, onStatus, reportStatus = false, paused, anim
     <group
       ref={fighterRoot}
       position={[baseX, 0.28, 0]}
-      rotation={[0, side === 'player' ? -Math.PI / 2 : Math.PI / 2, 0]}
+      rotation={[0, side === 'player' ? Math.PI / 2 : -Math.PI / 2, 0]}
     >
       <group position={modelPlacement.offset} scale={modelPlacement.scale}>
         <primitive object={model} />
