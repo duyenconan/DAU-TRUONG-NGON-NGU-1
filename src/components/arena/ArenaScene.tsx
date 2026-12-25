@@ -223,7 +223,7 @@ function FighterSlot({ side, modelUrl, onModelStatus, onIntroComplete, paused, a
       fallback={<ProceduralFighter side={side} position={[side === 'player' ? -FIGHTER_BASE_X : FIGHTER_BASE_X, 0, FIGHTER_BASE_Z]} onIntroComplete={onIntroComplete} />}
       onError={() => { onModelStatus(`Không đọc được mô hình của ${label}. Đang tạm dùng mẫu 3D dự phòng cho bên đó.`); onIntroComplete(); }}
     >
-      <UploadedModel url={modelUrl} side={side} onStatus={onModelStatus} reportStatus={side === 'player'} paused={paused} animationRecords={animationRecords} actionId={actionId} actionSlotId={actionSlotId} lungeId={lungeId} />
+      <UploadedModel url={modelUrl} side={side} onIntroComplete={onIntroComplete} onStatus={onModelStatus} reportStatus={side === 'player'} paused={paused} animationRecords={animationRecords} actionId={actionId} actionSlotId={actionSlotId} lungeId={lungeId} />
     </ModelBoundary>
   );
 }
@@ -473,6 +473,11 @@ function UploadedModel({ url, side, onStatus, onIntroComplete, reportStatus = fa
     introElapsedRef.current = 0;
     fighterRoot.current.position.set(entryStartX, 0, FIGHTER_BASE_Z);
 
+    // The entry begins from a clean bind pose, then plays the uploaded Walk/Run clip in place.
+    mixer.stopAllAction();
+    introAnimationRef.current = null;
+    if (idleActionRef.current) idleActionRef.current.stop();
+
     const movementClip = slotClips.walk ?? slotClips.run ?? null;
     if (movementClip) {
       const binding = checkClipAgainstSkeleton(movementClip, model);
@@ -569,6 +574,8 @@ function UploadedModel({ url, side, onStatus, onIntroComplete, reportStatus = fa
         } else {
           restoreBindPose();
         }
+        fighterRoot.current.position.set(baseX, 0, FIGHTER_BASE_Z);
+        fighterRoot.current.rotation.set(0, side === 'player' ? Math.PI / 2 : -Math.PI / 2, 0);
         introElapsedRef.current = null;
         introCompletionRef.current();
       }
