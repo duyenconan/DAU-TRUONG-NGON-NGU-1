@@ -386,12 +386,12 @@ function UploadedModel({ url, side, onStatus, onIntroComplete, reportStatus = fa
     const rightUpper = pick(['rightupleg', 'rightupperleg', 'rightthigh']);
     const leftLower = pick(['leftleg', 'leftlowerleg', 'leftcalf']);
     const rightLower = pick(['rightleg', 'rightlowerleg', 'rightcalf']);
-    return [
-      leftUpper ? { bone: leftUpper, base: leftUpper.quaternion.clone(), kind: 'thigh' as const, phase: 0 } : null,
-      rightUpper ? { bone: rightUpper, base: rightUpper.quaternion.clone(), kind: 'thigh' as const, phase: Math.PI } : null,
-      leftLower ? { bone: leftLower, base: leftLower.quaternion.clone(), kind: 'shin' as const, phase: Math.PI } : null,
-      rightLower ? { bone: rightLower, base: rightLower.quaternion.clone(), kind: 'shin' as const, phase: 0 } : null,
-    ].filter((item): item is NonNullable<typeof item> => item !== null);
+    const entries: { bone: THREE.Bone; base: THREE.Quaternion; kind: 'thigh' | 'shin'; phase: number }[] = [];
+    if (leftUpper) entries.push({ bone: leftUpper, base: leftUpper.quaternion.clone(), kind: 'thigh', phase: 0 });
+    if (rightUpper) entries.push({ bone: rightUpper, base: rightUpper.quaternion.clone(), kind: 'thigh', phase: Math.PI });
+    if (leftLower) entries.push({ bone: leftLower, base: leftLower.quaternion.clone(), kind: 'shin', phase: Math.PI });
+    if (rightLower) entries.push({ bone: rightLower, base: rightLower.quaternion.clone(), kind: 'shin', phase: 0 });
+    return entries;
   }, [model]);
 
   const restoreBindPose = () => {
