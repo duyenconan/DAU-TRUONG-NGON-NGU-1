@@ -10,8 +10,15 @@ export type BindingCheck = {
 
 export function checkClipAgainstSkeleton(clip: THREE.AnimationClip, model: THREE.Object3D): BindingCheck {
   const boneNames = new Set<string>();
+  const normalizedBoneNames = new Map<string, string>();
+  const normalizeBoneName = (name: string) =>
+    name.replace(/^mixamorig:?/i, '').replace(/[^a-z0-9]/gi, '').toLowerCase();
+
   model.traverse((object) => {
-    if ((object as THREE.Bone).isBone) boneNames.add(object.name);
+    if ((object as THREE.Bone).isBone) {
+      boneNames.add(object.name);
+      normalizedBoneNames.set(normalizeBoneName(object.name), object.name);
+    }
   });
 
   const fail = (reason: string): BindingCheck => ({
@@ -34,11 +41,14 @@ export function checkClipAgainstSkeleton(clip: THREE.AnimationClip, model: THREE
     totalTracks += 1;
     const nodeName = track.name.slice(0, separator);
     const property = track.name.slice(separator + 1);
-    // Mixamo clips prefix bones with "mixamorig:", the target model may not.
-    const normalizedNodeName = nodeName.replace(/^mixamorig:/, '');
-    if (!boneNames.has(normalizedNodeName)) continue;
+    // FBX and GLB exports often spell Mixamo bones differently.
+    // Match normalized names, then retarget the track to the exact target-bone name.
+    const targetBoneName = boneNames.has(nodeName)
+      ? nodeName
+      : normalizedBoneNames.get(normalizeBoneName(nodeName));
+    if (!targetBoneName) continue;
     const clonedTrack = track.clone();
-    clonedTrack.name = `${normalizedNodeName}.${property}`;
+    clonedTrack.name = `${targetBoneName}.${property}`;
     keptTracks.push(clonedTrack);
   }
 
