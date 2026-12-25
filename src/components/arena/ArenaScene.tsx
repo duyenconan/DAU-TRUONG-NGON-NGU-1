@@ -1,4 +1,4 @@
-import { Component, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { Component, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
 import { useGLTF } from '@react-three/drei';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
@@ -285,6 +285,60 @@ function ProceduralFighter({ side, position }: { side: FighterSide; position: [n
   );
 }
 
+function applyRelaxedArmPose(model: THREE.Object3D): void {
+  const normalize = (name: string) => name.replace(/^mixamorig:?/i, '').replace(/[^a-z0-9]/gi, '').toLowerCase();
+  const bones = new Map<string, THREE.Bone>();
+  model.traverse((object) => {
+    if ((object as THREE.Bone).isBone) bones.set(normalize(object.name), object as THREE.Bone);
+  });
+
+  model.updateMatrixWorld(true);
+  const bounds = new THREE.Box3().setFromObject(model);
+  const center = bounds.getCenter(new THREE.Vector3());
+
+  const rotateSegmentDown = (start: THREE.Bone | undefined, end: THREE.Bone | undefined, inwardAmount: number) => {
+    if (!start || !end) return;
+    model.updateMatrixWorld(true);
+    const startPosition = start.getWorldPosition(new THREE.Vector3());
+    const endPosition = end.getWorldPosition(new THREE.Vector3());
+    const currentDirection = endPosition.sub(startPosition).normalize();
+    const inward = center.clone().sub(startPosition);
+    inward.y = 0;
+    if (inward.lengthSq() < 1e-5) return;
+    inward.normalize();
+
+    const desiredDirection = new THREE.Vector3(0, -1, 0)
+      .add(inward.multiplyScalar(inwardAmount))
+      .normalize();
+    const worldDelta = new THREE.Quaternion().setFromUnitVectors(currentDirection, desiredDirection);
+    const currentWorldRotation = start.getWorldQuaternion(new THREE.Quaternion());
+    const desiredWorldRotation = worldDelta.multiply(currentWorldRotation);
+    const parentWorldRotation = start.parent
+      ? start.parent.getWorldQuaternion(new THREE.Quaternion())
+      : new THREE.Quaternion();
+    start.quaternion.copy(parentWorldRotation.invert().multiply(desiredWorldRotation));
+    model.updateMatrixWorld(true);
+  };
+
+  const armPairs = [
+    {
+      upper: bones.get('leftarm') ?? bones.get('leftupperarm'),
+      forearm: bones.get('leftforearm') ?? bones.get('leftlowerarm'),
+      hand: bones.get('lefthand'),
+    },
+    {
+      upper: bones.get('rightarm') ?? bones.get('rightupperarm'),
+      forearm: bones.get('rightforearm') ?? bones.get('rightlowerarm'),
+      hand: bones.get('righthand'),
+    },
+  ];
+
+  for (const arm of armPairs) {
+    if (arm.upper && arm.forearm) rotateSegmentDown(arm.upper, arm.forearm, 0.22);
+    if (arm.forearm && arm.hand) rotateSegmentDown(arm.forearm, arm.hand, 0.16);
+  }
+}
+
 async function loadAnimationRecord(record: AnimationRecord): Promise<THREE.AnimationClip | null> {
   const objectUrl = URL.createObjectURL(record.blob);
   try {
@@ -330,6 +384,11 @@ function UploadedModel({ url, side, onStatus, reportStatus = false, paused, anim
         -center.z * scale,
       ] as [number, number, number],
     };
+  }, [model]);
+
+  useLayoutEffect(() => {
+    // Runs before paint so the uploaded character never flashes in its raw T-pose.
+    applyRelaxedArmPose(model);
   }, [model]);
 
   // Load the animation clips saved in this character's 11 animation slots.
@@ -570,9 +629,8 @@ function UploadedModel({ url, side, onStatus, reportStatus = false, paused, anim
       if (idleActionRef.current) {
         idleActionRef.current.reset().fadeIn(0.18).play();
       } else {
-        // No Idle animation uploaded: restore the GLB's original saved pose, not the attack's last frame.
         mixer.stopAllAction();
-        model.updateMatrixWorld(true);
+        applyRelaxedArmPose(model);
       }
       actionElapsedRef.current = null;
       attackAnimationStartedRef.current = false;
@@ -591,9 +649,14 @@ function UploadedModel({ url, side, onStatus, reportStatus = false, paused, anim
       position={[baseX, 0, FIGHTER_BASE_Z]}
       rotation={[0, side === 'player' ? Math.PI / 2 : -Math.PI / 2, 0]}
     >
-      <mesh position={[0, 0.008, 0]} rotation={[-Math.PI / 2, 0, 0]} scale={[0.76, 0.34, 1]} renderOrder={-1}>
-        <circleGeometry args={[0.72, 40]} />
-        <meshBasicMaterial color="#201c16" transparent opacity={0.15} depthWrite={false} />
+      <mesh position={[0, 0.012, 0]} rotation={[-Math.PI / 2, 0, 0]} scale={[0.92, 0.44, 1]} renderOrder={-1}>
+        <planeGeometry args={[1.8, 1.8]} />
+        <shaderMaterial
+          transparent
+          depthWrite={false}
+          vertexShader={`varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`}
+          fragmentShader={`varying vec2 vUv; void main() { float d = length((vUv - 0.5) * 2.0); float a = (1.0 - smoothstep(0.08, 1.0, d)) * 0.22; gl_FragColor = vec4(0.055, 0.045, 0.035, a); }`}
+        />
       </mesh>
       <group position={modelPlacement.offset} scale={modelPlacement.scale}>
         <primitive object={model} />
