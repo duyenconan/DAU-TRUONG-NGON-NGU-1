@@ -225,9 +225,13 @@ function App() {
                 : preferredAnimationSlot(playerAnimations, ['hit', 'block']),
             });
             setScore(nextScore);
-            setNpcHp(nextNpcHp);
-            setPlayerHp(nextPlayerHp);
             const session = battleSessionRef.current;
+            // Apply damage when the arena spell reaches the defender, not at answer selection.
+            window.setTimeout(() => {
+              if (session !== battleSessionRef.current) return;
+              if (isCorrect) setNpcHp(nextNpcHp);
+              else setPlayerHp(nextPlayerHp);
+            }, 940);
             window.setTimeout(() => {
               if (session !== battleSessionRef.current) return;
               if (nextNpcHp <= 0 || nextPlayerHp <= 0 || questionIndex + 1 >= questions.length) {
@@ -251,8 +255,12 @@ function App() {
               attackerSlot: preferredAnimationSlot(npcAnimations, ['palm', 'punch', 'kick']),
               defenderSlot: preferredAnimationSlot(playerAnimations, ['hit', 'block']),
             });
-            setPlayerHp(nextPlayerHp);
             const session = battleSessionRef.current;
+            // Timeout counterattack damage lands with the incoming spell.
+            window.setTimeout(() => {
+              if (session !== battleSessionRef.current) return;
+              setPlayerHp(nextPlayerHp);
+            }, 940);
             window.setTimeout(() => {
               if (session !== battleSessionRef.current) return;
               if (nextPlayerHp <= 0 || questionIndex + 1 >= questions.length) {
