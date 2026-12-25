@@ -1,6 +1,6 @@
 import { Component, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
-import { OrbitControls, useGLTF, useTexture } from '@react-three/drei';
+import { OrbitControls, useGLTF } from '@react-three/drei';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -72,10 +72,8 @@ export function ArenaScene({ playerModelUrl, npcModelUrl, onModelStatus, paused,
         shadows
         dpr={[1, 2]}
         camera={{ position: [0, 5.3, 10.5], fov: 39 }}
-        gl={{ antialias: true, powerPreference: 'high-performance' }}
+        gl={{ antialias: true, powerPreference: 'high-performance', alpha: true }}
       >
-        <color attach="background" args={['#78907b']} />
-        <fog attach="fog" args={['#78907b', 11, 24]} />
         <ambientLight intensity={0.7} color="#fff2dc" />
         <hemisphereLight intensity={0.55} color="#d9f0ff" groundColor="#3d4834" />
         <directionalLight
@@ -89,8 +87,6 @@ export function ArenaScene({ playerModelUrl, npcModelUrl, onModelStatus, paused,
           shadow-camera-top={10}
           shadow-camera-bottom={-10}
         />
-        <ReferenceBackdrop />
-        <StoneArena />
         <FighterSlot
           side="player"
           modelUrl={playerModelUrl}
@@ -197,61 +193,6 @@ function PhysicalImpact({ action, paused }: { action: Exclude<BattleAction, null
         })}
       </group>
       <pointLight ref={impactLight} color={color} intensity={0} distance={2.8} />
-    </group>
-  );
-}
-
-function ReferenceBackdrop() {
-  const texture = useTexture('/越南古村武术祭坛晨曦 copy.png');
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = 4;
-
-  return (
-    <group>
-      <mesh position={[0, 5.8, -13]} renderOrder={-10}>
-        <planeGeometry args={[28, 18.66]} />
-        <meshBasicMaterial map={texture} depthWrite={false} toneMapped={false} />
-      </mesh>
-      <mesh receiveShadow rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.25, 0]}>
-        <planeGeometry args={[40, 40]} />
-        <meshStandardMaterial color="#756d5d" roughness={1} />
-      </mesh>
-    </group>
-  );
-}
-
-function StoneArena() {
-  return (
-    <group>
-      <mesh receiveShadow castShadow position={[0, -0.02, 0]}>
-        <cylinderGeometry args={[5.2, 5.35, 0.24, 12]} />
-        <meshStandardMaterial color="#938873" roughness={0.92} />
-      </mesh>
-      <mesh receiveShadow position={[0, 0.12, 0]}>
-        <cylinderGeometry args={[4.85, 4.85, 0.1, 12]} />
-        <meshStandardMaterial color="#b4a384" roughness={0.85} />
-      </mesh>
-      {Array.from({ length: 12 }).map((_, index) => {
-        const angle = (index / 12) * Math.PI * 2;
-        return (
-          <mesh key={angle} receiveShadow position={[Math.cos(angle) * 5.05, 0.45, Math.sin(angle) * 5.05]}>
-            <boxGeometry args={[0.18, 0.8, 0.18]} />
-            <meshStandardMaterial color="#604e3e" roughness={0.8} />
-          </mesh>
-        );
-      })}
-      <mesh position={[0, 0.62, -5.05]} rotation={[0, 0, Math.PI / 2]}>
-        <cylinderGeometry args={[0.06, 0.06, 10.1, 8]} />
-        <meshStandardMaterial color="#ae654d" roughness={0.65} />
-      </mesh>
-      <mesh position={[0, 0.62, 5.05]} rotation={[0, 0, Math.PI / 2]}>
-        <cylinderGeometry args={[0.06, 0.06, 10.1, 8]} />
-        <meshStandardMaterial color="#ae654d" roughness={0.65} />
-      </mesh>
-      <mesh receiveShadow position={[0, 0.21, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-        <ringGeometry args={[4.5, 4.58, 12]} />
-        <meshStandardMaterial color="#d3b77c" emissive="#5a4322" emissiveIntensity={0.12} />
-      </mesh>
     </group>
   );
 }
@@ -418,11 +359,9 @@ function UploadedModel({ url, side, onStatus, reportStatus = false, paused, anim
   }, [animationRecords]);
 
   useEffect(() => {
-    const idleCandidates = slotClips.idle
-      ? [slotClips.idle, ...gltf.animations]
-      : gltf.animations;
+    const idleCandidates = slotClips.idle ? [slotClips.idle] : [];
     let normalizedIdle: THREE.AnimationClip | null = null;
-    let lastReason = 'Chưa có hoạt ảnh đứng yên phù hợp.';
+    let lastReason = 'Không có slot Idle được tải lên.';
 
     for (const clip of idleCandidates) {
       const binding = checkClipAgainstSkeleton(clip, model);
@@ -434,13 +373,11 @@ function UploadedModel({ url, side, onStatus, reportStatus = false, paused, anim
     }
 
     if (!normalizedIdle) {
-      guardPoseActiveRef.current = true;
-      if (reportStatus) onStatus(`Chưa có Idle khớp Skeleton — đang dùng tư thế thủ tự nhiên: ${lastReason}`);
+      if (reportStatus) onStatus(`Đang dùng tư thế mặc định của nhân vật. ${lastReason}`);
       return;
     }
 
     // Layer the compact combat guard over idle clips so an idle file cannot leave the fighter in a T-pose.
-    guardPoseActiveRef.current = true;
     const action = mixer.clipAction(normalizedIdle);
     action.reset().fadeIn(0.24).play();
     idleActionRef.current = action;
@@ -454,25 +391,6 @@ function UploadedModel({ url, side, onStatus, reportStatus = false, paused, anim
     };
   }, [gltf.animations, mixer, model, slotClips.idle, onStatus, reportStatus]);
 
-  const guardPose = useMemo(() => {
-    const normalize = (name: string) => name.replace(/^mixamorig:?/i, '').replace(/[^a-z0-9]/gi, '').toLowerCase();
-    const bones = new Map<string, THREE.Bone>();
-    model.traverse((object) => {
-      if ((object as THREE.Bone).isBone) bones.set(normalize(object.name), object as THREE.Bone);
-    });
-    const pick = (names: string[]) => names.map((name) => bones.get(name)).find(Boolean) ?? null;
-    const entries: { bone: THREE.Bone; base: THREE.Quaternion; angle: number }[] = [];
-    const leftUpper = pick(['leftarm', 'leftupperarm', 'upperarmleft', 'upperarml']);
-    const rightUpper = pick(['rightarm', 'rightupperarm', 'upperarmright', 'upperarmr']);
-    const leftFore = pick(['leftforearm', 'leftlowerarm', 'lowerarmleft', 'forearmleft', 'lowerarml']);
-    const rightFore = pick(['rightforearm', 'rightlowerarm', 'lowerarmright', 'forearmright', 'lowerarmr']);
-    if (leftUpper) entries.push({ bone: leftUpper, base: leftUpper.quaternion.clone(), angle: 0.72 });
-    if (rightUpper) entries.push({ bone: rightUpper, base: rightUpper.quaternion.clone(), angle: -0.72 });
-    if (leftFore) entries.push({ bone: leftFore, base: leftFore.quaternion.clone(), angle: -0.34 });
-    if (rightFore) entries.push({ bone: rightFore, base: rightFore.quaternion.clone(), angle: 0.34 });
-    return entries;
-  }, [model]);
-  const guardPoseActiveRef = useRef(false);
   const fighterRoot = useRef<THREE.Group>(null);
   const actionElapsedRef = useRef<number | null>(null);
   const attackAnimationRef = useRef<THREE.AnimationAction | null>(null);
@@ -538,24 +456,13 @@ function UploadedModel({ url, side, onStatus, reportStatus = false, paused, anim
     pendingApproachClipRef.current = binding.ok ? binding.normalizedClip : null;
   }, [actionId, isAttacker, slotClips.run, slotClips.walk, model]);
 
-  useFrame((state, delta) => {
+  useFrame((_, delta) => {
     if (!paused) {
       mixer.update(delta);
       if (actionElapsedRef.current !== null) actionElapsedRef.current += delta;
     }
 
     if (!fighterRoot.current) return;
-    if (guardPoseActiveRef.current && actionElapsedRef.current === null) {
-      const breath = Math.sin(state.clock.elapsedTime * 1.5) * 0.025;
-      for (const entry of guardPose) {
-        const adjustment = new THREE.Quaternion().setFromAxisAngle(
-          new THREE.Vector3(0, 0, 1),
-          entry.angle + (entry.angle > 0 ? breath : -breath),
-        );
-        entry.bone.quaternion.copy(entry.base).multiply(adjustment);
-      }
-      model.updateMatrixWorld(true);
-    }
     const elapsed = actionElapsedRef.current;
 
     if (elapsed === null || actionId === null) {
