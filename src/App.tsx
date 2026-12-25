@@ -444,6 +444,7 @@ function BattleScreen({ question, questionNumber, totalQuestions, playerHp, npcH
   const [modelStatus, setModelStatus] = useState('Mô hình đã chọn sẽ xuất hiện nguyên trạng trong võ đài.');
   const handleModelStatus = useCallback((status: string) => setModelStatus(status), []);
   const [timeLeft, setTimeLeft] = useState(roundSeconds);
+  const [introComplete, setIntroComplete] = useState(false);
   const [showRestartConfirm, setShowRestartConfirm] = useState(false);
   const [showHomeConfirm, setShowHomeConfirm] = useState(false);
 
@@ -452,7 +453,7 @@ function BattleScreen({ question, questionNumber, totalQuestions, playerHp, npcH
   }, [questionNumber]);
 
   useEffect(() => {
-    if (battleOver || paused || showRestartConfirm || answeredIndex !== null) return;
+    if (!introComplete || battleOver || paused || showRestartConfirm || answeredIndex !== null) return;
     const interval = window.setInterval(() => {
       setTimeLeft((seconds) => {
         if (seconds <= 1) {
@@ -463,19 +464,19 @@ function BattleScreen({ question, questionNumber, totalQuestions, playerHp, npcH
       });
     }, 1000);
     return () => window.clearInterval(interval);
-  }, [battleOver, paused, showRestartConfirm, answeredIndex, questionNumber]);
+  }, [introComplete, battleOver, paused, showRestartConfirm, answeredIndex, questionNumber]);
 
   useEffect(() => {
-    if (battleOver || paused || showRestartConfirm || answeredIndex !== null || timeLeft > 0) return;
+    if (!introComplete || battleOver || paused || showRestartConfirm || answeredIndex !== null || timeLeft > 0) return;
     onTimeout();
-  }, [battleOver, paused, showRestartConfirm, answeredIndex, timeLeft, onTimeout]);
+  }, [introComplete, battleOver, paused, showRestartConfirm, answeredIndex, timeLeft, onTimeout]);
 
   const timerUrgent = timeLeft <= 3;
   const isAnswered = answeredIndex !== null;
 
   return (
     <section className="battle-3d-screen">
-      <ArenaScene playerModelUrl={playerModelUrl} npcModelUrl={npcModelUrl} onModelStatus={handleModelStatus} paused={paused} battleAction={battleAction} playerAnimations={playerAnimations} npcAnimations={npcAnimations} />
+      <ArenaScene playerModelUrl={playerModelUrl} npcModelUrl={npcModelUrl} onModelStatus={handleModelStatus} onIntroComplete={() => setIntroComplete(true)} paused={paused} battleAction={battleAction} playerAnimations={playerAnimations} npcAnimations={npcAnimations} />
       <div className="arena-vignette" />
       <header className="battle-header arena-header">
         <div className="battle-brand"><div className="brand-seal small"><Swords size={17} /></div><span>ĐẤU TRƯỜNG <b>NGÔN NGỮ</b></span></div>
