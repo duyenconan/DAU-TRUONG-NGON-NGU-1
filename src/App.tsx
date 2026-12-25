@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArenaScene } from '@/components/arena/ArenaScene';
 import { CharacterManager } from '@/components/characters/CharacterManager';
 import { listCharacters, type CharacterRecord } from '@/lib/characterStorage';
@@ -14,6 +14,8 @@ import {
   Info,
   Languages,
   LockKeyhole,
+  Pause,
+  Play,
   RotateCcw,
   Shield,
   Settings2,
@@ -74,6 +76,9 @@ function App() {
   const [answeredIndex, setAnsweredIndex] = useState<number | null>(null);
   const [feedback, setFeedback] = useState<'correct' | 'wrong' | 'timeout' | null>(null);
   const [battleOver, setBattleOver] = useState(false);
+  const [paused, setPaused] = useState(false);
+  const [battleSession, setBattleSession] = useState(0);
+  const battleSessionRef = useRef(0);
   const [characters, setCharacters] = useState<CharacterRecord[]>([]);
   const [playerCharacterId, setPlayerCharacterId] = useState<string | null>(null);
   const [npcCharacterId, setNpcCharacterId] = useState<string | null>(null);
@@ -111,11 +116,15 @@ function App() {
     setAnsweredIndex(null);
     setFeedback(null);
     setBattleOver(false);
+    setPaused(false);
+    battleSessionRef.current += 1;
+    setBattleSession((session) => session + 1);
     setScreen('battle');
   };
 
   const finishBattle = useCallback((finalPlayerHp: number, finalNpcHp: number, finalScore: number) => {
     setBattleOver(true);
+    setPaused(false);
     setPlayerHp(finalPlayerHp);
     setNpcHp(finalNpcHp);
     setScore(finalScore);
@@ -132,6 +141,7 @@ function App() {
       {screen === 'manager' && <CharacterManager characters={characters} onCharactersChanged={setCharacters} onBack={() => setScreen(managerReturnScreen)} />}
       {screen === 'battle' && (
         <BattleScreen
+          key={battleSession}
           question={currentQuestion}
           questionNumber={questionIndex + 1}
           totalQuestions={questions.length}
@@ -141,8 +151,11 @@ function App() {
           answeredIndex={answeredIndex}
           feedback={feedback}
           battleOver={battleOver}
+          paused={paused}
+          onTogglePause={() => setPaused((value) => !value)}
+          onRestart={startBattle}
           onAnswer={(optionIndex) => {
-            if (answeredIndex !== null || battleOver) return;
+            if (answeredIndex !== null || battleOver || paused) return;
             const isCorrect = optionIndex === currentQuestion.correctIndex;
             const nextScore = isCorrect ? score + 10 : score;
             const nextNpcHp = Math.max(0, isCorrect ? npcHp - 10 : npcHp);
@@ -152,7 +165,9 @@ function App() {
             setScore(nextScore);
             setNpcHp(nextNpcHp);
             setPlayerHp(nextPlayerHp);
+            const session = battleSessionRef.current;
             window.setTimeout(() => {
+              if (session !== battleSessionRef.current) return;
               if (nextNpcHp <= 0 || nextPlayerHp <= 0 || questionIndex + 1 >= questions.length) {
                 finishBattle(nextPlayerHp, nextNpcHp, nextScore);
                 return;
@@ -163,12 +178,14 @@ function App() {
             }, 1400);
           }}
           onTimeout={() => {
-            if (answeredIndex !== null || battleOver) return;
+            if (answeredIndex !== null || battleOver || paused) return;
             const nextPlayerHp = Math.max(0, playerHp - 10);
             setAnsweredIndex(-1);
             setFeedback('timeout');
             setPlayerHp(nextPlayerHp);
+            const session = battleSessionRef.current;
             window.setTimeout(() => {
+              if (session !== battleSessionRef.current) return;
               if (nextPlayerHp <= 0 || questionIndex + 1 >= questions.length) {
                 finishBattle(nextPlayerHp, npcHp, score);
                 return;
@@ -329,6 +346,9 @@ type BattleScreenProps = {
   answeredIndex: number | null;
   feedback: 'correct' | 'wrong' | 'timeout' | null;
   battleOver: boolean;
+  paused: boolean;
+  onTogglePause: () => void;
+  onRestart: () => void;
   onAnswer: (optionIndex: number) => void;
   onTimeout: () => void;
   playerModelUrl: string | null;
@@ -339,14 +359,18 @@ type BattleScreenProps = {
 
 const roundSeconds = 10;
 
-function BattleScreen({ question, questionNumber, totalQuestions, playerHp, npcHp, score, answeredIndex, feedback, battleOver, onAnswer, onTimeout, playerModelUrl, npcModelUrl, playerCharacterName, npcCharacterName }: BattleScreenProps) {
+function BattleScreen({ question, questionNumber, totalQuestions, playerHp, npcHp, score, answeredIndex, feedback, battleOver, paused, onTogglePause, onRestart, onAnswer, onTimeout, playerModelUrl, npcModelUrl, playerCharacterName, npcCharacterName }: BattleScreenProps) {
   const [modelStatus, setModelStatus] = useState('Mô hình đã chọn sẽ xuất hiện nguyên trạng trong võ đài.');
   const handleModelStatus = useCallback((status: string) => setModelStatus(status), []);
   const [timeLeft, setTimeLeft] = useState(roundSeconds);
+  const [showRestartConfirm, setShowRestartConfirm] = useState(false);
 
   useEffect(() => {
-    if (battleOver || answeredIndex !== null) return;
     setTimeLeft(roundSeconds);
+  }, [questionNumber]);
+
+  useEffect(() => {
+    if (battleOver || paused || showRestartConfirm || answeredIndex !== null) return;
     const interval = window.setInterval(() => {
       setTimeLeft((seconds) => {
         if (seconds <= 1) {
@@ -357,10 +381,10 @@ function BattleScreen({ question, questionNumber, totalQuestions, playerHp, npcH
       });
     }, 1000);
     return () => window.clearInterval(interval);
-  }, [battleOver, answeredIndex, questionNumber]);
+  }, [battleOver, paused, showRestartConfirm, answeredIndex, questionNumber]);
 
   useEffect(() => {
-    if (battleOver || answeredIndex !== null || timeLeft > 0) return;
+    if (battleOver || paused || showRestartConfirm || answeredIndex !== null || timeLeft > 0) return;
     onTimeout();
   }, [battleOver, answeredIndex, timeLeft, onTimeout]);
 
@@ -374,7 +398,30 @@ function BattleScreen({ question, questionNumber, totalQuestions, playerHp, npcH
       <header className="battle-header arena-header">
         <div className="battle-brand"><div className="brand-seal small"><Swords size={17} /></div><span>ĐẤU TRƯỜNG <b>NGÔN NGỮ</b></span></div>
         <div className="round-pill"><span className="live-dot" /> VÕ ĐÀI 3D <span className="round-divider" /> GIAI ĐOẠN 01</div>
-        <div className="score-pill"><Target size={16} /> <strong>{String(score).padStart(3, '0')}</strong><span>ĐIỂM</span></div>
+        <div className="arena-header-right">
+          <div className="score-pill"><Target size={16} /> <strong>{String(score).padStart(3, '0')}</strong><span>ĐIỂM</span></div>
+          <div className="arena-battle-actions">
+            <button
+              className="arena-action-button"
+              onClick={onTogglePause}
+              disabled={isAnswered || battleOver || showRestartConfirm}
+              aria-label={paused ? 'Tiếp tục trận đấu' : 'Tạm dừng trận đấu'}
+              title={isAnswered ? 'Đợi câu trả lời được xử lý xong' : undefined}
+            >
+              {paused ? <Play size={15} /> : <Pause size={15} />}
+              <span>{paused ? 'Tiếp tục' : 'Tạm dừng'}</span>
+            </button>
+            <button
+              className="arena-action-button restart"
+              onClick={() => setShowRestartConfirm(true)}
+              aria-label="Chơi lại từ đầu"
+              title="Chơi lại từ đầu"
+            >
+              <RotateCcw size={15} />
+              <span>Chơi lại</span>
+            </button>
+          </div>
+        </div>
       </header>
       <div className="arena-fighter-hud arena-player-hud"><span>CHIẾN BINH</span><strong>{playerCharacterName}</strong><div className="arena-hp-track"><i style={{ width: `${playerHp}%` }} /></div><small>HP {playerHp} / 100</small></div>
       <div className="arena-fighter-hud arena-npc-hud"><span>ĐỐI THỦ</span><strong>{npcCharacterName}</strong><div className="arena-hp-track npc"><i style={{ width: `${npcHp}%` }} /></div><small>HP {npcHp} / 100</small></div>
@@ -423,6 +470,32 @@ function BattleScreen({ question, questionNumber, totalQuestions, playerHp, npcH
         {feedback === 'timeout' && <div className="battle-feedback feedback-timeout"><span className="feedback-icon"><TimerOff size={16} /></span><strong>HẾT GIỜ! BẠN MẤT 10 HP</strong></div>}
       </div>
       <div className="arena-controls-hint"><span>Kéo để xoay góc nhìn</span><span>Cuộn để phóng to / thu nhỏ</span></div>
+      {paused && (
+        <div className="arena-overlay" role="dialog" aria-modal="true" aria-labelledby="pause-title">
+          <div className="arena-dialog">
+            <p className="eyebrow warm">TẠM NGHỈ</p>
+            <h2 id="pause-title">Trận đấu đang<br /><em>tạm dừng.</em></h2>
+            <p>Thời gian câu hỏi được giữ nguyên. Bạn có thể tiếp tục khi sẵn sàng.</p>
+            <div className="arena-dialog-actions">
+              <button className="primary-button" onClick={onTogglePause}><Play size={16} /> Tiếp tục trận đấu</button>
+              <button className="arena-secondary-button" onClick={() => setShowRestartConfirm(true)}><RotateCcw size={15} /> Chơi lại từ đầu</button>
+            </div>
+          </div>
+        </div>
+      )}
+      {showRestartConfirm && (
+        <div className="arena-overlay" role="dialog" aria-modal="true" aria-labelledby="restart-title">
+          <div className="arena-dialog">
+            <p className="eyebrow warm">BẮT ĐẦU LẠI</p>
+            <h2 id="restart-title">Chơi lại từ<br /><em>đầu trận?</em></h2>
+            <p>HP, điểm số và câu hỏi sẽ được đặt lại. Nhân vật đã chọn vẫn được giữ nguyên.</p>
+            <div className="arena-dialog-actions">
+              <button className="primary-button" onClick={onRestart}><RotateCcw size={16} /> Xác nhận chơi lại</button>
+              <button className="arena-secondary-button" onClick={() => setShowRestartConfirm(false)}><X size={15} /> Tiếp tục trận hiện tại</button>
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 }
