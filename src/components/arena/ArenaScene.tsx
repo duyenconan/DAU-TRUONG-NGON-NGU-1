@@ -2,10 +2,15 @@ import { Component, type ReactNode, useEffect, useMemo, useRef } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
 import { OrbitControls, useGLTF, useTexture } from '@react-three/drei';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { checkClipAgainstSkeleton } from '@/lib/animationBinding';
+import type { AnimationRecord } from '@/lib/animationStorage';
+import type { AnimationSlotId } from '@/lib/animationSlots';
 import * as THREE from 'three';
 
 type FighterSide = 'player' | 'npc';
-type BattleAction = { id: number; attacker: FighterSide } | null;
+type BattleAction = { id: number; attacker: FighterSide; attackerSlot: AnimationSlotId | null; defenderSlot: AnimationSlotId | null } | null;
 
 type ArenaSceneProps = {
   playerModelUrl: string | null;
@@ -13,6 +18,8 @@ type ArenaSceneProps = {
   onModelStatus: (status: string) => void;
   paused: boolean;
   battleAction: BattleAction;
+  playerAnimations: AnimationRecord[];
+  npcAnimations: AnimationRecord[];
 };
 
 type UploadedModelProps = {
@@ -21,7 +28,9 @@ type UploadedModelProps = {
   onStatus: (status: string) => void;
   reportStatus?: boolean;
   paused: boolean;
-  attackId: number | null;
+  animationRecords: AnimationRecord[];
+  actionId: number | null;
+  actionSlotId: AnimationSlotId | null;
 };
 
 type ModelBoundaryProps = {
@@ -32,7 +41,7 @@ type ModelBoundaryProps = {
 
 type ModelBoundaryState = { hasError: boolean };
 
-export function ArenaScene({ playerModelUrl, npcModelUrl, onModelStatus, paused, battleAction }: ArenaSceneProps) {
+export function ArenaScene({ playerModelUrl, npcModelUrl, onModelStatus, paused, battleAction, playerAnimations, npcAnimations }: ArenaSceneProps) {
   return (
     <div className="arena-canvas-shell">
       <Canvas
@@ -58,8 +67,24 @@ export function ArenaScene({ playerModelUrl, npcModelUrl, onModelStatus, paused,
         />
         <ReferenceBackdrop />
         <StoneArena />
-        <FighterSlot side="player" modelUrl={playerModelUrl} onModelStatus={onModelStatus} paused={paused} attackId={battleAction?.attacker === "player" ? battleAction.id : null} />
-        <FighterSlot side="npc" modelUrl={npcModelUrl} onModelStatus={onModelStatus} paused={paused} attackId={battleAction?.attacker === "npc" ? battleAction.id : null} />
+        <FighterSlot
+          side="player"
+          modelUrl={playerModelUrl}
+          onModelStatus={onModelStatus}
+          paused={paused}
+          animationRecords={playerAnimations}
+          actionId={battleAction?.id ?? null}
+          actionSlotId={battleAction ? (battleAction.attacker === 'player' ? battleAction.attackerSlot : battleAction.defenderSlot) : null}
+        />
+        <FighterSlot
+          side="npc"
+          modelUrl={npcModelUrl}
+          onModelStatus={onModelStatus}
+          paused={paused}
+          animationRecords={npcAnimations}
+          actionId={battleAction?.id ?? null}
+          actionSlotId={battleAction ? (battleAction.attacker === 'npc' ? battleAction.attackerSlot : battleAction.defenderSlot) : null}
+        />
         {battleAction && <MagicStrike key={battleAction.id} action={battleAction} paused={paused} />}
         <OrbitControls
           enablePan={false}
@@ -182,7 +207,7 @@ function StoneArena() {
   );
 }
 
-function FighterSlot({ side, modelUrl, onModelStatus, paused, attackId }: { side: FighterSide; modelUrl: string | null; onModelStatus: (status: string) => void; paused: boolean; attackId: number | null }) {
+function FighterSlot({ side, modelUrl, onModelStatus, paused, animationRecords, actionId, actionSlotId }: { side: FighterSide; modelUrl: string | null; onModelStatus: (status: string) => void; paused: boolean; animationRecords: AnimationRecord[]; actionId: number | null; actionSlotId: AnimationSlotId | null }) {
   const label = side === 'player' ? 'người chơi' : 'đối thủ';
   if (!modelUrl) {
     return <ProceduralFighter side={side} position={[side === 'player' ? -2.25 : 2.25, 0.28, 0]} />;
@@ -193,7 +218,7 @@ function FighterSlot({ side, modelUrl, onModelStatus, paused, attackId }: { side
       fallback={<ProceduralFighter side={side} position={[side === 'player' ? -2.25 : 2.25, 0.28, 0]} />}
       onError={() => onModelStatus(`Không đọc được mô hình của ${label}. Đang tạm dùng mẫu 3D dự phòng cho bên đó.`)}
     >
-      <UploadedModel url={modelUrl} side={side} onStatus={onModelStatus} reportStatus={side === 'player'} paused={paused} attackId={attackId} />
+      <UploadedModel url={modelUrl} side={side} onStatus={onModelStatus} reportStatus={side === 'player'} paused={paused} animationRecords={animationRecords} actionId={actionId} actionSlotId={actionSlotId} />
     </ModelBoundary>
   );
 }
@@ -267,7 +292,21 @@ function ProceduralFighter({ side, position }: { side: FighterSide; position: [n
   );
 }
 
-function UploadedModel({ url, side, onStatus, reportStatus = false, paused, attackId }: UploadedModelProps) {
+async function loadAnimationRecord(record: AnimationRecord): Promise<THREE.AnimationClip | null> {
+  const objectUrl = URL.createObjectURL(record.blob);
+  try {
+    if (record.fileName.toLowerCase().endsWith('.fbx')) {
+      const fbx = await new FBXLoader().loadAsync(objectUrl);
+      return fbx.animations[0] ?? null;
+    }
+    const gltf = await new GLTFLoader().loadAsync(objectUrl);
+    return gltf.animations[0] ?? null;
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
+function UploadedModel({ url, side, onStatus, reportStatus = false, paused, animationRecords, actionId, actionSlotId }: UploadedModelProps) {
   const gltf = useGLTF(url) as unknown as { scene: THREE.Group; animations: THREE.AnimationClip[] };
   const model = useMemo(() => {
     const cloned = cloneSkinned(gltf.scene) as THREE.Group;
@@ -300,22 +339,58 @@ function UploadedModel({ url, side, onStatus, reportStatus = false, paused, atta
     };
   }, [model]);
 
-  // Play the animation embedded in the uploaded GLB (for example, Breathing Idle).
+  // Load the animation clips saved in this character's 11 animation slots.
   const mixer = useMemo(() => new THREE.AnimationMixer(model), [model]);
+  const idleActionRef = useRef<THREE.AnimationAction | null>(null);
+  const attackActionRef = useRef<THREE.AnimationAction | null>(null);
+  const [slotClips, setSlotClips] = useState<Partial<Record<AnimationSlotId, THREE.AnimationClip>>>({});
 
   useEffect(() => {
-    const idleClip = gltf.animations[0];
+    let active = true;
+    const loadAll = async () => {
+      const entries = await Promise.all(animationRecords
+        .filter((record) => record.status === 'ready')
+        .map(async (record) => {
+          try {
+            return [record.slotId, await loadAnimationRecord(record)] as const;
+          } catch {
+            return [record.slotId, null] as const;
+          }
+        }));
+      if (!active) return;
+      const next: Partial<Record<AnimationSlotId, THREE.AnimationClip>> = {};
+      for (const [slotId, clip] of entries) {
+        if (clip) next[slotId] = clip;
+      }
+      setSlotClips(next);
+    };
+    void loadAll();
+    return () => { active = false; };
+  }, [animationRecords]);
+
+  useEffect(() => {
+    const idleClip = slotClips.idle ?? gltf.animations[0];
     if (!idleClip) return;
 
-    const action = mixer.clipAction(idleClip);
+    const idleBinding = checkClipAgainstSkeleton(idleClip, model);
+    const normalizedIdle = idleBinding.normalizedClip ?? (slotClips.idle ? null : idleClip);
+    if (!normalizedIdle) {
+      if (reportStatus) onStatus(`Không khớp xương cho hoạt ảnh đứng yên: ${idleBinding.reason}`);
+      return;
+    }
+
+    const action = mixer.clipAction(normalizedIdle);
     action.reset().fadeIn(0.2).play();
+    idleActionRef.current = action;
 
     return () => {
       action.fadeOut(0.15);
       mixer.stopAllAction();
       mixer.uncacheRoot(model);
+      idleActionRef.current = null;
+      attackActionRef.current = null;
     };
-  }, [gltf.animations, mixer, model]);
+  }, [gltf.animations, mixer, model, slotClips.idle, onStatus, reportStatus]);
 
   const fighterRoot = useRef<THREE.Group>(null);
   const attackElapsed = useRef<number | null>(null);
@@ -327,11 +402,42 @@ function UploadedModel({ url, side, onStatus, reportStatus = false, paused, atta
     attackElapsed.current = 0;
   }, [attackId]);
 
+  useEffect(() => {
+    if (actionId === null || !actionSlotId) return;
+    const sourceClip = slotClips[actionSlotId];
+    if (!sourceClip) return;
+
+    const binding = checkClipAgainstSkeleton(sourceClip, model);
+    if (!binding.ok || !binding.normalizedClip) {
+      if (reportStatus) onStatus(`Hoạt ảnh ${actionSlotId} chưa khớp Skeleton: ${binding.reason}`);
+      return;
+    }
+
+    if (attackActionRef.current) attackActionRef.current.stop();
+    idleActionRef.current?.fadeOut(0.12);
+
+    const action = mixer.clipAction(binding.normalizedClip);
+    action.reset();
+    action.setLoop(THREE.LoopOnce, 1);
+    action.clampWhenFinished = false;
+    action.fadeIn(0.12).play();
+    attackActionRef.current = action;
+
+    return () => {
+      action.fadeOut(0.1);
+    };
+  }, [actionId, actionSlotId, slotClips, model, mixer, onStatus, reportStatus]);
+
   useFrame((_, delta) => {
     if (!paused) {
       mixer.update(delta);
       if (attackElapsed.current !== null) {
         attackElapsed.current += delta;
+      }
+      if (attackActionRef.current && !attackActionRef.current.isRunning()) {
+        attackActionRef.current.stop();
+        attackActionRef.current = null;
+        idleActionRef.current?.reset().fadeIn(0.16).play();
       }
     }
 
