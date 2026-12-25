@@ -3,6 +3,8 @@ import { ArenaScene } from '@/components/arena/ArenaScene';
 import { CharacterManager } from '@/components/characters/CharacterManager';
 import { listCharacters, type CharacterRecord } from '@/lib/characterStorage';
 import { useObjectUrl } from '@/lib/useObjectUrl';
+import { listAnimationsForCharacter, type AnimationRecord } from '@/lib/animationStorage';
+import type { AnimationSlotId } from '@/lib/animationSlots';
 import {
   ArrowLeft,
   ArrowRight,
@@ -29,6 +31,13 @@ import {
 } from 'lucide-react';
 
 type Screen = 'home' | 'tutorial' | 'player' | 'npc' | 'language' | 'manager' | 'battle' | 'result';
+type BattleAction = {
+  id: number;
+  attacker: 'player' | 'npc';
+  attackerSlot: AnimationSlotId | null;
+  defenderSlot: AnimationSlotId | null;
+};
+
 type Question = {
   chinese: string;
   pinyin: string;
@@ -67,6 +76,10 @@ function shuffleQuestions(): Question[] {
   return [...questionBank].sort(() => Math.random() - 0.5);
 }
 
+function preferredAnimationSlot(records: AnimationRecord[], choices: AnimationSlotId[]): AnimationSlotId | null {
+  return choices.find((slotId) => records.some((record) => record.slotId === slotId && record.status === 'ready')) ?? null;
+}
+
 function App() {
   const [screen, setScreen] = useState<Screen>('home');
   const [questions, setQuestions] = useState<Question[]>(shuffleQuestions);
@@ -78,11 +91,13 @@ function App() {
   const [feedback, setFeedback] = useState<'correct' | 'wrong' | 'timeout' | null>(null);
   const [battleOver, setBattleOver] = useState(false);
   const [paused, setPaused] = useState(false);
-  const [battleAction, setBattleAction] = useState<{ id: number; attacker: 'player' | 'npc' } | null>(null);
+  const [battleAction, setBattleAction] = useState<BattleAction | null>(null);
   const battleActionRef = useRef(0);
   const [battleSession, setBattleSession] = useState(0);
   const battleSessionRef = useRef(0);
   const [characters, setCharacters] = useState<CharacterRecord[]>([]);
+  const [playerAnimations, setPlayerAnimations] = useState<AnimationRecord[]>([]);
+  const [npcAnimations, setNpcAnimations] = useState<AnimationRecord[]>([]);
   const [playerCharacterId, setPlayerCharacterId] = useState<string | null>(null);
   const [npcCharacterId, setNpcCharacterId] = useState<string | null>(null);
   const [managerReturnScreen, setManagerReturnScreen] = useState<'player' | 'npc'>('player');
@@ -91,6 +106,27 @@ function App() {
   const selectedNpcCharacter = characters.find((character) => character.id === npcCharacterId) ?? null;
   const playerModelUrl = useObjectUrl(selectedPlayerCharacter?.modelBlob);
   const npcModelUrl = useObjectUrl(selectedNpcCharacter?.modelBlob);
+
+  useEffect(() => {
+    let active = true;
+    const loadSelectedAnimations = async () => {
+      try {
+        const [playerRecords, npcRecords] = await Promise.all([
+          playerCharacterId ? listAnimationsForCharacter(playerCharacterId) : Promise.resolve([]),
+          npcCharacterId ? listAnimationsForCharacter(npcCharacterId) : Promise.resolve([]),
+        ]);
+        if (!active) return;
+        setPlayerAnimations(playerRecords);
+        setNpcAnimations(npcRecords);
+      } catch {
+        if (!active) return;
+        setPlayerAnimations([]);
+        setNpcAnimations([]);
+      }
+    };
+    void loadSelectedAnimations();
+    return () => { active = false; };
+  }, [playerCharacterId, npcCharacterId]);
 
   useEffect(() => {
     let active = true;
@@ -166,6 +202,8 @@ function App() {
             setScreen('home');
           }}
           battleAction={battleAction}
+          playerAnimations={playerAnimations}
+          npcAnimations={npcAnimations}
           onAnswer={(optionIndex) => {
             if (answeredIndex !== null || battleOver || paused) return;
             const isCorrect = optionIndex === currentQuestion.correctIndex;
@@ -175,7 +213,12 @@ function App() {
             setAnsweredIndex(optionIndex);
             setFeedback(isCorrect ? 'correct' : 'wrong');
             battleActionRef.current += 1;
-            setBattleAction({ id: battleActionRef.current, attacker: isCorrect ? 'player' : 'npc' });
+            setBattleAction({
+              id: battleActionRef.current,
+              attacker: 'player',
+              attackerSlot: preferredAnimationSlot(playerAnimations, ['palm', 'punch', 'kick']),
+              defenderSlot: preferredAnimationSlot(npcAnimations, ['hit', 'block']),
+            });
             setScore(nextScore);
             setNpcHp(nextNpcHp);
             setPlayerHp(nextPlayerHp);
@@ -197,7 +240,12 @@ function App() {
             setAnsweredIndex(-1);
             setFeedback('timeout');
             battleActionRef.current += 1;
-            setBattleAction({ id: battleActionRef.current, attacker: 'npc' });
+            setBattleAction({
+              id: battleActionRef.current,
+              attacker: 'npc',
+              attackerSlot: preferredAnimationSlot(npcAnimations, ['palm', 'punch', 'kick']),
+              defenderSlot: preferredAnimationSlot(playerAnimations, ['hit', 'block']),
+            });
             setPlayerHp(nextPlayerHp);
             const session = battleSessionRef.current;
             window.setTimeout(() => {
@@ -366,7 +414,9 @@ type BattleScreenProps = {
   onTogglePause: () => void;
   onRestart: () => void;
   onBackHome: () => void;
-  battleAction: { id: number; attacker: 'player' | 'npc' } | null;
+  battleAction: BattleAction | null;
+  playerAnimations: AnimationRecord[];
+  npcAnimations: AnimationRecord[];
   onAnswer: (optionIndex: number) => void;
   onTimeout: () => void;
   playerModelUrl: string | null;
@@ -377,7 +427,7 @@ type BattleScreenProps = {
 
 const roundSeconds = 10;
 
-function BattleScreen({ question, questionNumber, totalQuestions, playerHp, npcHp, score, answeredIndex, feedback, battleOver, paused, onTogglePause, onRestart, onBackHome, battleAction, onAnswer, onTimeout, playerModelUrl, npcModelUrl, playerCharacterName, npcCharacterName }: BattleScreenProps) {
+function BattleScreen({ question, questionNumber, totalQuestions, playerHp, npcHp, score, answeredIndex, feedback, battleOver, paused, onTogglePause, onRestart, onBackHome, battleAction, playerAnimations, npcAnimations, onAnswer, onTimeout, playerModelUrl, npcModelUrl, playerCharacterName, npcCharacterName }: BattleScreenProps) {
   const [modelStatus, setModelStatus] = useState('Mô hình đã chọn sẽ xuất hiện nguyên trạng trong võ đài.');
   const handleModelStatus = useCallback((status: string) => setModelStatus(status), []);
   const [timeLeft, setTimeLeft] = useState(roundSeconds);
@@ -412,7 +462,7 @@ function BattleScreen({ question, questionNumber, totalQuestions, playerHp, npcH
 
   return (
     <section className="battle-3d-screen">
-      <ArenaScene playerModelUrl={playerModelUrl} npcModelUrl={npcModelUrl} onModelStatus={handleModelStatus} paused={paused} battleAction={battleAction} />
+      <ArenaScene playerModelUrl={playerModelUrl} npcModelUrl={npcModelUrl} onModelStatus={handleModelStatus} paused={paused} battleAction={battleAction} playerAnimations={playerAnimations} npcAnimations={npcAnimations} />
       <div className="arena-vignette" />
       <header className="battle-header arena-header">
         <div className="battle-brand"><div className="brand-seal small"><Swords size={17} /></div><span>ĐẤU TRƯỜNG <b>NGÔN NGỮ</b></span></div>
