@@ -1,5 +1,5 @@
 import { Component, type ReactNode, useEffect, useMemo } from 'react';
-import { Canvas } from '@react-three/fiber';
+import { Canvas, useFrame } from '@react-three/fiber';
 import { OrbitControls, useGLTF, useTexture } from '@react-three/drei';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import * as THREE from 'three';
@@ -241,6 +241,27 @@ function UploadedModel({ url, side, onStatus, reportStatus = false }: UploadedMo
       ] as [number, number, number],
     };
   }, [model]);
+
+  // Play the animation embedded in the uploaded GLB (for example, Breathing Idle).
+  const mixer = useMemo(() => new THREE.AnimationMixer(model), [model]);
+
+  useEffect(() => {
+    const idleClip = gltf.animations[0];
+    if (!idleClip) return;
+
+    const action = mixer.clipAction(idleClip);
+    action.reset().fadeIn(0.2).play();
+
+    return () => {
+      action.fadeOut(0.15);
+      mixer.stopAllAction();
+      mixer.uncacheRoot(model);
+    };
+  }, [gltf.animations, mixer, model]);
+
+  useFrame((_, delta) => {
+    mixer.update(delta);
+  });
 
   useEffect(() => {
     if (!reportStatus) return;
