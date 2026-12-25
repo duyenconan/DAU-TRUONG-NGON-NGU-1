@@ -130,20 +130,13 @@ function FighterSlot({ side, modelUrl, onModelStatus }: { side: FighterSide; mod
     return <ProceduralFighter side={side} position={[side === 'player' ? -2.25 : 2.25, 0.28, 0]} />;
   }
   return (
-    <>
-      {/* Mẫu tạm dùng để kiểm tra vị trí và góc nhìn của võ đài. Sẽ gỡ sau khi xác định lỗi GLB. */}
-      <ProceduralFighter
-        side={side}
-        position={[side === 'player' ? -2.25 : 2.25, 0.28, 1.6]}
-      />
-      <ModelBoundary
-        key={modelUrl + side}
-        fallback={<ProceduralFighter side={side} position={[side === 'player' ? -2.25 : 2.25, 0.28, 0]} />}
-        onError={() => onModelStatus(`Không đọc được mô hình của ${label}. Đang tạm dùng mẫu 3D dự phòng cho bên đó.`)}
-      >
-        <UploadedModel url={modelUrl} side={side} onStatus={onModelStatus} reportStatus={side === 'player'} />
-      </ModelBoundary>
-    </>
+    <ModelBoundary
+      key={modelUrl + side}
+      fallback={<ProceduralFighter side={side} position={[side === 'player' ? -2.25 : 2.25, 0.28, 0]} />}
+      onError={() => onModelStatus(`Không đọc được mô hình của ${label}. Đang tạm dùng mẫu 3D dự phòng cho bên đó.`)}
+    >
+      <UploadedModel url={modelUrl} side={side} onStatus={onModelStatus} reportStatus={side === 'player'} />
+    </ModelBoundary>
   );
 }
 
@@ -224,16 +217,29 @@ function UploadedModel({ url, side, onStatus, reportStatus = false }: UploadedMo
       if (object instanceof THREE.Mesh) {
         object.castShadow = true;
         object.receiveShadow = true;
+        // Skinned GLB files can have an inaccurate static bounding sphere.
+        object.frustumCulled = false;
       }
     });
+    cloned.updateMatrixWorld(true);
     return cloned;
   }, [gltf.scene]);
   const modelPlacement = useMemo(() => {
+    model.updateMatrixWorld(true);
     const bounds = new THREE.Box3().setFromObject(model);
     const size = bounds.getSize(new THREE.Vector3());
-    const largestDimension = Math.max(size.x, size.y, size.z) || 1;
-    const scale = 2.85 / largestDimension;
-    return { scale, y: 0.28 - bounds.min.y * scale };
+    const center = bounds.getCenter(new THREE.Vector3());
+    const height = Math.max(size.y, 0.001);
+    const scale = 2.45 / height;
+
+    return {
+      scale,
+      offset: [
+        -center.x * scale,
+        -bounds.min.y * scale,
+        -center.z * scale,
+      ] as [number, number, number],
+    };
   }, [model]);
 
   useEffect(() => {
@@ -243,11 +249,12 @@ function UploadedModel({ url, side, onStatus, reportStatus = false }: UploadedMo
 
   return (
     <group
-      position={[side === 'player' ? -2.25 : 2.25, modelPlacement.y, 0]}
+      position={[side === 'player' ? -2.25 : 2.25, 0.28, 0]}
       rotation={[0, side === 'player' ? -Math.PI / 2 : Math.PI / 2, 0]}
-      scale={modelPlacement.scale}
     >
-      <primitive object={model} />
+      <group position={modelPlacement.offset} scale={modelPlacement.scale}>
+        <primitive object={model} />
+      </group>
     </group>
   );
 }
