@@ -350,7 +350,7 @@ export function CharacterManager({ characters, onCharactersChanged, onBack }: Ch
                       <div className="animation-slot-head"><strong>{slot.label}</strong><span>{slot.hint}</span></div>
                       {record ? <small className="animation-slot-file" title={record.fileName}>{record.fileName}</small> : <small className="animation-slot-empty">Chưa có</small>}
                       <div className="animation-slot-actions">
-                        <label className="animation-slot-upload">{record ? 'Thay' : 'Tải GLB'}<input type="file" accept=".glb,.gltf,.fbx" onChange={(event) => void handleSlotUpload(slot.id, event)} /></label>
+                        <label className="animation-slot-upload">{record ? 'Thay' : 'Tải FBX/GLB'}<input type="file" accept=".glb,.gltf,.fbx" onChange={(event) => void handleSlotUpload(slot.id, event)} /></label>
                         {record && <button className="animation-slot-delete" onClick={() => void handleSlotDelete(slot.id)}><Trash2 size={13} /></button>}
                       </div>
                     </div>
