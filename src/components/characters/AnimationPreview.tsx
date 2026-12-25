@@ -3,47 +3,45 @@ import { Canvas, useFrame } from '@react-three/fiber';
 import { OrbitControls, useGLTF } from '@react-three/drei';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js';
 import { AnimationMixer, AnimationClip, Box3, Vector3, type Object3D } from 'three';
 import { checkClipAgainstSkeleton, type BindingCheck } from '@/lib/animationBinding';
 
 export type AnimationPreviewRequest = {
   url: string | null;
   blob: Blob | null;
+  fileName: string | null;
   slotId: string | null;
   token: number;
 };
 
-function loadClipFromBlob(blob: Blob): Promise<AnimationClip> {
-  return new Promise((resolve, reject) => {
-    const temporaryUrl = URL.createObjectURL(blob);
-    const loader = new GLTFLoader();
-    loader.load(
-      temporaryUrl,
-      (gltf) => {
-        URL.revokeObjectURL(temporaryUrl);
-        if (gltf.animations.length === 0) {
-          reject(new Error('File không chứa hoạt ảnh nào.'));
-          return;
-        }
-        resolve(gltf.animations[0]);
-      },
-      undefined,
-      (error: unknown) => {
-        URL.revokeObjectURL(temporaryUrl);
-        reject(new Error(error instanceof Error ? error.message : 'Không đọc được file hoạt ảnh.'));
-      },
-    );
-  });
+async function loadClipFromBlob(blob: Blob, fileName: string | null): Promise<AnimationClip> {
+  const temporaryUrl = URL.createObjectURL(blob);
+  try {
+    if (fileName?.toLowerCase().endsWith('.fbx')) {
+      const fbx = await new FBXLoader().loadAsync(temporaryUrl);
+      if (fbx.animations.length === 0) throw new Error('File FBX không chứa animation clip.');
+      return fbx.animations[0];
+    }
+    const gltf = await new GLTFLoader().loadAsync(temporaryUrl);
+    if (gltf.animations.length === 0) throw new Error('File không chứa hoạt ảnh nào.');
+    return gltf.animations[0];
+  } catch (error) {
+    throw new Error(error instanceof Error ? error.message : 'Không đọc được file hoạt ảnh.');
+  } finally {
+    URL.revokeObjectURL(temporaryUrl);
+  }
 }
 
 type PreviewRigProps = {
   url: string;
   playingSlot: string | null;
   clipBlob: Blob | null;
+  clipFileName: string | null;
   onBindingChecked: (check: BindingCheck) => void;
 };
 
-function PreviewRig({ url, playingSlot, clipBlob, onBindingChecked }: PreviewRigProps) {
+function PreviewRig({ url, playingSlot, clipBlob, clipFileName, onBindingChecked }: PreviewRigProps) {
   const gltf = useGLTF(url) as unknown as { scene: Object3D };
   const model = useMemo(() => cloneSkinned(gltf.scene), [gltf.scene]);
   const mixerRef = useRef<AnimationMixer | null>(null);
@@ -73,7 +71,7 @@ function PreviewRig({ url, playingSlot, clipBlob, onBindingChecked }: PreviewRig
       return;
     }
     let cancelled = false;
-    loadClipFromBlob(clipBlob)
+    loadClipFromBlob(clipBlob, clipFileName)
       .then((clip) => {
         if (cancelled) return;
         const check = checkClipAgainstSkeleton(clip, model);
@@ -93,7 +91,7 @@ function PreviewRig({ url, playingSlot, clipBlob, onBindingChecked }: PreviewRig
       mixerRef.current?.stopAllAction();
       mixerRef.current = null;
     };
-  }, [model, playingSlot, clipBlob, onBindingChecked]);
+  }, [model, playingSlot, clipBlob, clipFileName, onBindingChecked]);
 
   useFrame((_, delta) => {
     mixerRef.current?.update(delta);
@@ -127,6 +125,7 @@ export function AnimationPreviewCanvas({ preview, onBindingChecked }: AnimationP
         url={preview.url}
         playingSlot={preview.slotId}
         clipBlob={preview.blob}
+        clipFileName={preview.fileName}
         onBindingChecked={onBindingChecked}
       />
       <OrbitControls enablePan={false} minDistance={2.7} maxDistance={7} minPolarAngle={0.65} maxPolarAngle={1.5} target={[0, 0.35, 0]} />
