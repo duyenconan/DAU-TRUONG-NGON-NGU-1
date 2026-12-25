@@ -112,7 +112,7 @@ export function ArenaScene({ playerModelUrl, npcModelUrl, onModelStatus, paused,
           actionSlotId={battleAction ? (battleAction.attacker === 'npc' ? battleAction.attackerSlot : battleAction.defenderSlot) : null}
           lungeId={battleAction?.attacker === 'npc' ? battleAction.id : null}
         />
-        {battleAction && (!battleAction.attackerSlot || battleAction.attackerSlot === 'palm') && (
+        {battleAction && (
           <MagicStrike key={battleAction.id} action={battleAction} paused={paused} />
         )}
         <OrbitControls
@@ -455,67 +455,173 @@ function UploadedModel({ url, side, onStatus, reportStatus = false, paused, anim
   }, [gltf.animations, mixer, model, slotClips.idle, onStatus, reportStatus]);
 
   const fighterRoot = useRef<THREE.Group>(null);
-  const attackElapsed = useRef<number | null>(null);
+  const actionElapsedRef = useRef<number | null>(null);
+  const attackAnimationRef = useRef<THREE.AnimationAction | null>(null);
+  const approachAnimationRef = useRef<THREE.AnimationAction | null>(null);
+  const pendingAttackClipRef = useRef<THREE.AnimationClip | null>(null);
+  const pendingApproachClipRef = useRef<THREE.AnimationClip | null>(null);
+  const attackAnimationStartedRef = useRef(false);
+  const approachAnimationStartedRef = useRef(false);
   const baseX = side === 'player' ? -FIGHTER_BASE_X : FIGHTER_BASE_X;
   const attackDirection = side === 'player' ? 1 : -1;
+  const isAttacker = lungeId !== null;
 
   useEffect(() => {
-    if (lungeId === null) return;
-    attackElapsed.current = 0;
-  }, [lungeId]);
+    actionElapsedRef.current = actionId === null ? null : 0;
+    attackAnimationStartedRef.current = false;
+    approachAnimationStartedRef.current = false;
+    pendingAttackClipRef.current = null;
+    pendingApproachClipRef.current = null;
+
+    attackAnimationRef.current?.stop();
+    attackAnimationRef.current = null;
+    approachAnimationRef.current?.stop();
+    approachAnimationRef.current = null;
+
+    if (actionId !== null) idleActionRef.current?.reset().fadeIn(0.12).play();
+  }, [actionId, mixer]);
 
   useEffect(() => {
-    if (actionId === null || !actionSlotId) return;
+    if (actionId === null || !actionSlotId) {
+      pendingAttackClipRef.current = null;
+      return;
+    }
+
     const sourceClip = slotClips[actionSlotId];
-    if (!sourceClip) return;
+    if (!sourceClip) {
+      pendingAttackClipRef.current = null;
+      return;
+    }
 
     const binding = checkClipAgainstSkeleton(sourceClip, model);
     if (!binding.ok || !binding.normalizedClip) {
+      pendingAttackClipRef.current = null;
       if (reportStatus) onStatus(`Hoạt ảnh ${actionSlotId} chưa khớp Skeleton: ${binding.reason}`);
       return;
     }
 
-    if (attackActionRef.current) attackActionRef.current.stop();
-    idleActionRef.current?.fadeOut(0.12);
+    pendingAttackClipRef.current = binding.normalizedClip;
+  }, [actionId, actionSlotId, slotClips, model, onStatus, reportStatus]);
 
-    const action = mixer.clipAction(binding.normalizedClip);
-    action.reset();
-    action.setLoop(THREE.LoopOnce, 1);
-    action.clampWhenFinished = false;
-    action.fadeIn(0.12).play();
-    attackActionRef.current = action;
+  useEffect(() => {
+    if (actionId === null || !isAttacker) {
+      pendingApproachClipRef.current = null;
+      return;
+    }
 
-    return () => {
-      action.fadeOut(0.1);
-    };
-  }, [actionId, actionSlotId, slotClips, model, mixer, onStatus, reportStatus]);
+    const sourceClip = slotClips.run ?? slotClips.walk ?? null;
+    if (!sourceClip) {
+      pendingApproachClipRef.current = null;
+      return;
+    }
+
+    const binding = checkClipAgainstSkeleton(sourceClip, model);
+    pendingApproachClipRef.current = binding.ok ? binding.normalizedClip : null;
+  }, [actionId, isAttacker, slotClips.run, slotClips.walk, model]);
 
   useFrame((_, delta) => {
     if (!paused) {
       mixer.update(delta);
-      if (attackElapsed.current !== null) {
-        attackElapsed.current += delta;
-      }
-      if (attackActionRef.current && !attackActionRef.current.isRunning()) {
-        attackActionRef.current.stop();
-        attackActionRef.current = null;
-        idleActionRef.current?.reset().fadeIn(0.16).play();
-      }
+      if (actionElapsedRef.current !== null) actionElapsedRef.current += delta;
     }
 
     if (!fighterRoot.current) return;
-    if (attackElapsed.current === null) {
+    const elapsed = actionElapsedRef.current;
+
+    if (elapsed === null || actionId === null) {
       fighterRoot.current.position.x = baseX;
+      fighterRoot.current.position.y = 0.28;
       return;
     }
 
-    const progress = Math.min(attackElapsed.current / 0.48, 1);
-    const lunge = Math.sin(progress * Math.PI) * 0.5 * attackDirection;
-    fighterRoot.current.position.x = baseX + lunge;
+    if (isAttacker) {
+      // Rush in, hold close during the palm strike, then return to guard.
+      if (elapsed < DASH_DURATION) {
+        const approach = easeOutCubic(elapsed / DASH_DURATION);
+        fighterRoot.current.position.x = baseX + attackDirection * FIGHTER_DASH_DISTANCE * approach;
 
-    if (progress >= 1) {
+        if (!approachAnimationStartedRef.current && pendingApproachClipRef.current) {
+          idleActionRef.current?.fadeOut(0.1);
+          const runAction = mixer.clipAction(pendingApproachClipRef.current);
+          runAction.reset();
+          runAction.setLoop(THREE.LoopRepeat, Infinity);
+          runAction.fadeIn(0.08).play();
+          approachAnimationRef.current = runAction;
+          approachAnimationStartedRef.current = true;
+        }
+      } else if (elapsed < RETURN_START) {
+        fighterRoot.current.position.x = baseX + attackDirection * FIGHTER_DASH_DISTANCE;
+      } else {
+        if (approachAnimationRef.current) {
+          approachAnimationRef.current.fadeOut(0.1);
+          approachAnimationRef.current.stop();
+          approachAnimationRef.current = null;
+        }
+        const retreat = easeInOutCubic((elapsed - RETURN_START) / (ACTION_DURATION - RETURN_START));
+        fighterRoot.current.position.x = baseX + attackDirection * FIGHTER_DASH_DISTANCE * (1 - retreat);
+      }
+
+      if (elapsed >= CAST_START && !attackAnimationStartedRef.current) {
+        if (approachAnimationRef.current) {
+          approachAnimationRef.current.fadeOut(0.1);
+          approachAnimationRef.current.stop();
+          approachAnimationRef.current = null;
+        }
+        const clip = pendingAttackClipRef.current;
+        if (clip) {
+          idleActionRef.current?.fadeOut(0.12);
+          const attack = mixer.clipAction(clip);
+          attack.reset();
+          attack.setLoop(THREE.LoopOnce, 1);
+          attack.clampWhenFinished = true;
+          attack.fadeIn(0.1).play();
+          attackAnimationRef.current = attack;
+          attackAnimationStartedRef.current = true;
+        } else if (!actionSlotId) {
+          attackAnimationStartedRef.current = true;
+        }
+      }
+    } else {
+      // The defender reacts when the incoming spell reaches their chest.
+      const recoilElapsed = elapsed - IMPACT_TIME;
+      const recoilDirection = side === 'player' ? -1 : 1;
+      if (recoilElapsed < 0) {
+        fighterRoot.current.position.x = baseX;
+      } else if (recoilElapsed < 0.16) {
+        fighterRoot.current.position.x = baseX + recoilDirection * 0.16 * easeOutCubic(recoilElapsed / 0.16);
+      } else {
+        const recover = easeInOutCubic((recoilElapsed - 0.16) / 0.42);
+        fighterRoot.current.position.x = baseX + recoilDirection * 0.16 * (1 - recover);
+      }
+
+      if (elapsed >= IMPACT_TIME && !attackAnimationStartedRef.current) {
+        const clip = pendingAttackClipRef.current;
+        if (clip) {
+          idleActionRef.current?.fadeOut(0.1);
+          const hit = mixer.clipAction(clip);
+          hit.reset();
+          hit.setLoop(THREE.LoopOnce, 1);
+          hit.clampWhenFinished = true;
+          hit.fadeIn(0.1).play();
+          attackAnimationRef.current = hit;
+          attackAnimationStartedRef.current = true;
+        } else if (!actionSlotId) {
+          attackAnimationStartedRef.current = true;
+        }
+      }
+    }
+
+    if (elapsed >= ACTION_DURATION) {
       fighterRoot.current.position.x = baseX;
-      attackElapsed.current = null;
+      fighterRoot.current.position.y = 0.28;
+      attackAnimationRef.current?.stop();
+      attackAnimationRef.current = null;
+      approachAnimationRef.current?.stop();
+      approachAnimationRef.current = null;
+      idleActionRef.current?.reset().fadeIn(0.18).play();
+      actionElapsedRef.current = null;
+      attackAnimationStartedRef.current = false;
+      approachAnimationStartedRef.current = false;
     }
   });
 
