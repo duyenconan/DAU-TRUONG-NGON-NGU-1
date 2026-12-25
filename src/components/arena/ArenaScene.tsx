@@ -12,7 +12,7 @@ import * as THREE from 'three';
 type FighterSide = 'player' | 'npc';
 
 const FIGHTER_BASE_X = 2.25;
-const FIGHTER_DASH_DISTANCE = 3.12;
+const FIGHTER_DASH_DISTANCE = 3.22;
 const DASH_DURATION = 0.44;
 const ATTACK_START = 0.52;
 const IMPACT_TIME = 0.82;
@@ -466,8 +466,8 @@ function UploadedModel({ url, side, onStatus, reportStatus = false, paused, anim
     const entries: { bone: THREE.Bone; base: THREE.Quaternion; angle: number }[] = [];
     const leftUpper = pick(['leftarm', 'leftupperarm', 'upperarmleft', 'upperarml']);
     const rightUpper = pick(['rightarm', 'rightupperarm', 'upperarmright', 'upperarmr']);
-    const leftFore = pick(['leftforearm', 'leftlowerarm', 'lowerarmleft', 'forearmleft']);
-    const rightFore = pick(['rightforearm', 'rightlowerarm', 'lowerarmright', 'forearmright']);
+    const leftFore = pick(['leftforearm', 'leftlowerarm', 'lowerarmleft', 'forearmleft', 'lowerarml']);
+    const rightFore = pick(['rightforearm', 'rightlowerarm', 'lowerarmright', 'forearmright', 'lowerarmr']);
     if (leftUpper) entries.push({ bone: leftUpper, base: leftUpper.quaternion.clone(), angle: 0.72 });
     if (rightUpper) entries.push({ bone: rightUpper, base: rightUpper.quaternion.clone(), angle: -0.72 });
     if (leftFore) entries.push({ bone: leftFore, base: leftFore.quaternion.clone(), angle: -0.34 });
@@ -572,6 +572,7 @@ function UploadedModel({ url, side, onStatus, reportStatus = false, paused, anim
       if (elapsed < DASH_DURATION) {
         const approach = easeOutCubic(elapsed / DASH_DURATION);
         fighterRoot.current.position.x = baseX + attackDirection * FIGHTER_DASH_DISTANCE * approach;
+        fighterRoot.current.rotation.z = -attackDirection * 0.085 * approach;
 
         if (!approachAnimationStartedRef.current && pendingApproachClipRef.current) {
           idleActionRef.current?.fadeOut(0.1);
@@ -584,6 +585,7 @@ function UploadedModel({ url, side, onStatus, reportStatus = false, paused, anim
         }
       } else if (elapsed < RETURN_START) {
         fighterRoot.current.position.x = baseX + attackDirection * FIGHTER_DASH_DISTANCE;
+        fighterRoot.current.rotation.z = -attackDirection * 0.11;
       } else {
         if (approachAnimationRef.current) {
           approachAnimationRef.current.fadeOut(0.1);
@@ -592,6 +594,7 @@ function UploadedModel({ url, side, onStatus, reportStatus = false, paused, anim
         }
         const retreat = easeInOutCubic((elapsed - RETURN_START) / (ACTION_DURATION - RETURN_START));
         fighterRoot.current.position.x = baseX + attackDirection * FIGHTER_DASH_DISTANCE * (1 - retreat);
+        fighterRoot.current.rotation.z = -attackDirection * 0.11 * (1 - retreat);
       }
 
       if (elapsed >= ATTACK_START && !attackAnimationStartedRef.current) {
