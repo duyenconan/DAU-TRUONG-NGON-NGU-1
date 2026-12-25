@@ -12,7 +12,7 @@ import * as THREE from 'three';
 type FighterSide = 'player' | 'npc';
 
 const FIGHTER_BASE_X = 2.25;
-const FIGHTER_DASH_DISTANCE = 2.0;
+const FIGHTER_DASH_DISTANCE = 3.12;
 const DASH_DURATION = 0.44;
 const ATTACK_START = 0.52;
 const IMPACT_TIME = 0.82;
@@ -111,6 +111,7 @@ export function ArenaScene({ playerModelUrl, npcModelUrl, onModelStatus, paused,
           actionSlotId={battleAction ? (battleAction.attacker === 'npc' ? battleAction.attackerSlot : battleAction.defenderSlot) : null}
           lungeId={battleAction?.attacker === 'npc' ? battleAction.id : null}
         />
+        {battleAction && <PhysicalImpact key={battleAction.id} action={battleAction} paused={paused} />}
         <OrbitControls
           enablePan={false}
           minDistance={7}
@@ -125,6 +126,76 @@ export function ArenaScene({ playerModelUrl, npcModelUrl, onModelStatus, paused,
   );
 }
 
+
+function PhysicalImpact({ action, paused }: { action: Exclude<BattleAction, null>; paused: boolean }) {
+  const ringOuter = useRef<THREE.Mesh>(null);
+  const ringInner = useRef<THREE.Mesh>(null);
+  const flash = useRef<THREE.Mesh>(null);
+  const sparks = useRef<THREE.Group>(null);
+  const elapsed = useRef(0);
+  const direction = action.attacker === 'player' ? 1 : -1;
+  const defenderX = action.attacker === 'player' ? FIGHTER_BASE_X : -FIGHTER_BASE_X;
+  const hitX = defenderX - direction * 0.43;
+  const color = action.attacker === 'player' ? '#f5c66b' : '#e78985';
+
+  useFrame((_, delta) => {
+    if (paused) return;
+    elapsed.current += delta;
+    const t = elapsed.current - IMPACT_TIME;
+    const progress = clamp01(t / 0.5);
+    const fade = 1 - progress;
+
+    if (ringOuter.current) {
+      ringOuter.current.visible = t >= 0 && t < 0.5;
+      ringOuter.current.scale.setScalar(0.35 + easeOutCubic(progress) * 1.55);
+      (ringOuter.current.material as THREE.MeshStandardMaterial).opacity = fade;
+    }
+    if (ringInner.current) {
+      ringInner.current.visible = t >= 0 && t < 0.34;
+      ringInner.current.scale.setScalar(0.45 + easeOutCubic(clamp01(t / 0.34)) * 0.95);
+      (ringInner.current.material as THREE.MeshStandardMaterial).opacity = 1 - clamp01(t / 0.34);
+    }
+    if (flash.current) {
+      flash.current.visible = t >= 0 && t < 0.16;
+      flash.current.scale.setScalar(0.5 + easeOutCubic(clamp01(t / 0.16)) * 1.2);
+      (flash.current.material as THREE.MeshBasicMaterial).opacity = 1 - clamp01(t / 0.16);
+    }
+    if (sparks.current) {
+      sparks.current.visible = t >= 0 && t < 0.32;
+      sparks.current.rotation.z = t * 1.8;
+      sparks.current.scale.setScalar(0.35 + easeOutCubic(clamp01(t / 0.32)) * 1.35);
+    }
+  });
+
+  return (
+    <group position={[hitX, 1.55, 0.48]}>
+      <mesh ref={flash} visible={false}>
+        <sphereGeometry args={[0.2, 18, 16]} />
+        <meshBasicMaterial color="#fff2d2" transparent opacity={1} toneMapped={false} />
+      </mesh>
+      <mesh ref={ringOuter} visible={false}>
+        <torusGeometry args={[0.31, 0.055, 10, 28]} />
+        <meshStandardMaterial color={color} emissive={color} emissiveIntensity={2.6} transparent opacity={1} toneMapped={false} />
+      </mesh>
+      <mesh ref={ringInner} rotation={[0, 0, Math.PI / 4]} visible={false}>
+        <torusGeometry args={[0.21, 0.035, 8, 24]} />
+        <meshStandardMaterial color="#fff0c6" emissive={color} emissiveIntensity={2.2} transparent opacity={1} toneMapped={false} />
+      </mesh>
+      <group ref={sparks} visible={false}>
+        {Array.from({ length: 8 }, (_, index) => {
+          const angle = (index / 8) * Math.PI * 2;
+          return (
+            <mesh key={index} position={[Math.cos(angle) * 0.27, Math.sin(angle) * 0.27, 0]} rotation={[0, 0, angle]}>
+              <capsuleGeometry args={[0.018, 0.16, 3, 6]} />
+              <meshBasicMaterial color={index % 2 ? color : '#fff0c6'} toneMapped={false} />
+            </mesh>
+          );
+        })}
+      </group>
+      <pointLight color={color} intensity={0} distance={2.5} />
+    </group>
+  );
+}
 
 function ReferenceBackdrop() {
   const texture = useTexture('/越南古村武术祭坛晨曦 copy.png');
@@ -347,29 +418,26 @@ function UploadedModel({ url, side, onStatus, reportStatus = false, paused, anim
       ? [slotClips.idle, ...gltf.animations]
       : gltf.animations;
     let normalizedIdle: THREE.AnimationClip | null = null;
-    let lastReason = 'Chưa có hoạt ảnh đứng yên tương thích.';
+    let lastReason = 'Chưa có hoạt ảnh đứng yên phù hợp.';
 
     for (const clip of idleCandidates) {
       const binding = checkClipAgainstSkeleton(clip, model);
-      if (binding.normalizedClip) {
+      if (binding.normalizedClip && binding.matchedTracks > 0) {
         normalizedIdle = binding.normalizedClip;
-        break;
-      }
-      // The model's own embedded GLB clip can be used as a final fallback.
-      if (gltf.animations.includes(clip)) {
-        normalizedIdle = clip;
         break;
       }
       lastReason = binding.reason;
     }
 
     if (!normalizedIdle) {
-      if (reportStatus) onStatus(`Không khớp xương cho hoạt ảnh đứng yên: ${lastReason}`);
+      guardPoseActiveRef.current = true;
+      if (reportStatus) onStatus(`Chưa có Idle khớp Skeleton — đang dùng tư thế thủ tự nhiên: ${lastReason}`);
       return;
     }
 
+    guardPoseActiveRef.current = false;
     const action = mixer.clipAction(normalizedIdle);
-    action.reset().fadeIn(0.2).play();
+    action.reset().fadeIn(0.24).play();
     idleActionRef.current = action;
 
     return () => {
@@ -381,6 +449,25 @@ function UploadedModel({ url, side, onStatus, reportStatus = false, paused, anim
     };
   }, [gltf.animations, mixer, model, slotClips.idle, onStatus, reportStatus]);
 
+  const guardPose = useMemo(() => {
+    const normalize = (name: string) => name.replace(/^mixamorig:?/i, '').replace(/[^a-z0-9]/gi, '').toLowerCase();
+    const bones = new Map<string, THREE.Bone>();
+    model.traverse((object) => {
+      if ((object as THREE.Bone).isBone) bones.set(normalize(object.name), object as THREE.Bone);
+    });
+    const pick = (names: string[]) => names.map((name) => bones.get(name)).find(Boolean) ?? null;
+    const entries: { bone: THREE.Bone; base: THREE.Quaternion; angle: number }[] = [];
+    const leftUpper = pick(['leftarm', 'leftupperarm', 'upperarmleft', 'upperarml']);
+    const rightUpper = pick(['rightarm', 'rightupperarm', 'upperarmright', 'upperarmr']);
+    const leftFore = pick(['leftforearm', 'leftlowerarm', 'lowerarmleft', 'forearmleft']);
+    const rightFore = pick(['rightforearm', 'rightlowerarm', 'lowerarmright', 'forearmright']);
+    if (leftUpper) entries.push({ bone: leftUpper, base: leftUpper.quaternion.clone(), angle: 0.72 });
+    if (rightUpper) entries.push({ bone: rightUpper, base: rightUpper.quaternion.clone(), angle: -0.72 });
+    if (leftFore) entries.push({ bone: leftFore, base: leftFore.quaternion.clone(), angle: -0.34 });
+    if (rightFore) entries.push({ bone: rightFore, base: rightFore.quaternion.clone(), angle: 0.34 });
+    return entries;
+  }, [model]);
+  const guardPoseActiveRef = useRef(false);
   const fighterRoot = useRef<THREE.Group>(null);
   const actionElapsedRef = useRef<number | null>(null);
   const attackAnimationRef = useRef<THREE.AnimationAction | null>(null);
@@ -453,11 +540,23 @@ function UploadedModel({ url, side, onStatus, reportStatus = false, paused, anim
     }
 
     if (!fighterRoot.current) return;
+    if (guardPoseActiveRef.current && actionElapsedRef.current === null) {
+      const breath = Math.sin(state.clock.elapsedTime * 1.5) * 0.025;
+      for (const entry of guardPose) {
+        const adjustment = new THREE.Quaternion().setFromAxisAngle(
+          new THREE.Vector3(0, 0, 1),
+          entry.angle + (entry.angle > 0 ? breath : -breath),
+        );
+        entry.bone.quaternion.copy(entry.base).multiply(adjustment);
+      }
+      model.updateMatrixWorld(true);
+    }
     const elapsed = actionElapsedRef.current;
 
     if (elapsed === null || actionId === null) {
       fighterRoot.current.position.x = baseX;
       fighterRoot.current.position.y = 0.28;
+      fighterRoot.current.rotation.z = 0;
       return;
     }
 
@@ -512,14 +611,15 @@ function UploadedModel({ url, side, onStatus, reportStatus = false, paused, anim
       // The defender reacts when the incoming strike connects.
       const recoilElapsed = elapsed - IMPACT_TIME;
       const recoilDirection = side === 'player' ? -1 : 1;
-      if (recoilElapsed < 0) {
-        fighterRoot.current.position.x = baseX;
-      } else if (recoilElapsed < 0.16) {
-        fighterRoot.current.position.x = baseX + recoilDirection * 0.16 * easeOutCubic(recoilElapsed / 0.16);
-      } else {
-        const recover = easeInOutCubic((recoilElapsed - 0.16) / 0.42);
-        fighterRoot.current.position.x = baseX + recoilDirection * 0.16 * (1 - recover);
-      }
+      const stagger = recoilElapsed < 0
+        ? 0
+        : recoilElapsed < 0.14
+          ? easeOutCubic(recoilElapsed / 0.14)
+          : 1 - easeInOutCubic((recoilElapsed - 0.14) / 0.62);
+      // A readable hit reaction: shove backward, lean away and briefly lift the body.
+      fighterRoot.current.position.x = baseX + recoilDirection * 0.58 * stagger;
+      fighterRoot.current.position.y = 0.28 + 0.13 * stagger;
+      fighterRoot.current.rotation.z = -recoilDirection * 0.24 * stagger;
 
       if (elapsed >= IMPACT_TIME && !attackAnimationStartedRef.current) {
         const clip = pendingAttackClipRef.current;
@@ -541,6 +641,7 @@ function UploadedModel({ url, side, onStatus, reportStatus = false, paused, anim
     if (elapsed >= ACTION_DURATION) {
       fighterRoot.current.position.x = baseX;
       fighterRoot.current.position.y = 0.28;
+      fighterRoot.current.rotation.z = 0;
       attackAnimationRef.current?.stop();
       attackAnimationRef.current = null;
       approachAnimationRef.current?.stop();
