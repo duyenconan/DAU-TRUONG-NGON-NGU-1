@@ -263,7 +263,7 @@ function UploadedModel({ url, side, onStatus, reportStatus = false, paused }: Up
 
   useFrame((_, delta) => {
     if (!paused) mixer.update(delta);
-  }, [mixer, paused]);
+  });
 
   useEffect(() => {
     if (!reportStatus) return;
