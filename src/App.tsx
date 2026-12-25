@@ -386,7 +386,7 @@ function BattleScreen({ question, questionNumber, totalQuestions, playerHp, npcH
   useEffect(() => {
     if (battleOver || paused || showRestartConfirm || answeredIndex !== null || timeLeft > 0) return;
     onTimeout();
-  }, [battleOver, answeredIndex, timeLeft, onTimeout]);
+  }, [battleOver, paused, showRestartConfirm, answeredIndex, timeLeft, onTimeout]);
 
   const timerUrgent = timeLeft <= 3;
   const isAnswered = answeredIndex !== null;
