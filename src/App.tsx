@@ -11,6 +11,7 @@ import {
   ChevronRight,
   DoorOpen,
   FileBox,
+  Home,
   Info,
   Languages,
   LockKeyhole,
@@ -77,6 +78,8 @@ function App() {
   const [feedback, setFeedback] = useState<'correct' | 'wrong' | 'timeout' | null>(null);
   const [battleOver, setBattleOver] = useState(false);
   const [paused, setPaused] = useState(false);
+  const [battleAction, setBattleAction] = useState<{ id: number; attacker: 'player' | 'npc' } | null>(null);
+  const battleActionRef = useRef(0);
   const [battleSession, setBattleSession] = useState(0);
   const battleSessionRef = useRef(0);
   const [characters, setCharacters] = useState<CharacterRecord[]>([]);
@@ -117,6 +120,7 @@ function App() {
     setFeedback(null);
     setBattleOver(false);
     setPaused(false);
+    setBattleAction(null);
     battleSessionRef.current += 1;
     setBattleSession((session) => session + 1);
     setScreen('battle');
@@ -154,6 +158,14 @@ function App() {
           paused={paused}
           onTogglePause={() => setPaused((value) => !value)}
           onRestart={startBattle}
+          onBackHome={() => {
+            battleSessionRef.current += 1;
+            setPaused(false);
+            setBattleAction(null);
+            setBattleOver(false);
+            setScreen('home');
+          }}
+          battleAction={battleAction}
           onAnswer={(optionIndex) => {
             if (answeredIndex !== null || battleOver || paused) return;
             const isCorrect = optionIndex === currentQuestion.correctIndex;
@@ -162,6 +174,8 @@ function App() {
             const nextPlayerHp = isCorrect ? playerHp : Math.max(0, playerHp - 10);
             setAnsweredIndex(optionIndex);
             setFeedback(isCorrect ? 'correct' : 'wrong');
+            battleActionRef.current += 1;
+            setBattleAction({ id: battleActionRef.current, attacker: isCorrect ? 'player' : 'npc' });
             setScore(nextScore);
             setNpcHp(nextNpcHp);
             setPlayerHp(nextPlayerHp);
@@ -182,6 +196,8 @@ function App() {
             const nextPlayerHp = Math.max(0, playerHp - 10);
             setAnsweredIndex(-1);
             setFeedback('timeout');
+            battleActionRef.current += 1;
+            setBattleAction({ id: battleActionRef.current, attacker: 'npc' });
             setPlayerHp(nextPlayerHp);
             const session = battleSessionRef.current;
             window.setTimeout(() => {
@@ -349,6 +365,8 @@ type BattleScreenProps = {
   paused: boolean;
   onTogglePause: () => void;
   onRestart: () => void;
+  onBackHome: () => void;
+  battleAction: { id: number; attacker: 'player' | 'npc' } | null;
   onAnswer: (optionIndex: number) => void;
   onTimeout: () => void;
   playerModelUrl: string | null;
@@ -359,11 +377,12 @@ type BattleScreenProps = {
 
 const roundSeconds = 10;
 
-function BattleScreen({ question, questionNumber, totalQuestions, playerHp, npcHp, score, answeredIndex, feedback, battleOver, paused, onTogglePause, onRestart, onAnswer, onTimeout, playerModelUrl, npcModelUrl, playerCharacterName, npcCharacterName }: BattleScreenProps) {
+function BattleScreen({ question, questionNumber, totalQuestions, playerHp, npcHp, score, answeredIndex, feedback, battleOver, paused, onTogglePause, onRestart, onBackHome, battleAction, onAnswer, onTimeout, playerModelUrl, npcModelUrl, playerCharacterName, npcCharacterName }: BattleScreenProps) {
   const [modelStatus, setModelStatus] = useState('Mô hình đã chọn sẽ xuất hiện nguyên trạng trong võ đài.');
   const handleModelStatus = useCallback((status: string) => setModelStatus(status), []);
   const [timeLeft, setTimeLeft] = useState(roundSeconds);
   const [showRestartConfirm, setShowRestartConfirm] = useState(false);
+  const [showHomeConfirm, setShowHomeConfirm] = useState(false);
 
   useEffect(() => {
     setTimeLeft(roundSeconds);
@@ -393,7 +412,7 @@ function BattleScreen({ question, questionNumber, totalQuestions, playerHp, npcH
 
   return (
     <section className="battle-3d-screen">
-      <ArenaScene playerModelUrl={playerModelUrl} npcModelUrl={npcModelUrl} onModelStatus={handleModelStatus} paused={paused} />
+      <ArenaScene playerModelUrl={playerModelUrl} npcModelUrl={npcModelUrl} onModelStatus={handleModelStatus} paused={paused} battleAction={battleAction} />
       <div className="arena-vignette" />
       <header className="battle-header arena-header">
         <div className="battle-brand"><div className="brand-seal small"><Swords size={17} /></div><span>ĐẤU TRƯỜNG <b>NGÔN NGỮ</b></span></div>
@@ -404,7 +423,7 @@ function BattleScreen({ question, questionNumber, totalQuestions, playerHp, npcH
             <button
               className="arena-action-button"
               onClick={onTogglePause}
-              disabled={isAnswered || battleOver || showRestartConfirm}
+              disabled={isAnswered || battleOver || showRestartConfirm || showHomeConfirm}
               aria-label={paused ? 'Tiếp tục trận đấu' : 'Tạm dừng trận đấu'}
               title={isAnswered ? 'Đợi câu trả lời được xử lý xong' : undefined}
             >
@@ -412,8 +431,18 @@ function BattleScreen({ question, questionNumber, totalQuestions, playerHp, npcH
               <span>{paused ? 'Tiếp tục' : 'Tạm dừng'}</span>
             </button>
             <button
+              className="arena-action-button home"
+              onClick={() => setShowHomeConfirm(true)}
+              aria-label="Về màn hình đầu tiên"
+              title="Về màn hình đầu tiên"
+            >
+              <Home size={15} />
+              <span>Trang đầu</span>
+            </button>
+            <button
               className="arena-action-button restart"
               onClick={() => setShowRestartConfirm(true)}
+              disabled={showHomeConfirm}
               aria-label="Chơi lại từ đầu"
               title="Chơi lại từ đầu"
             >
@@ -479,6 +508,19 @@ function BattleScreen({ question, questionNumber, totalQuestions, playerHp, npcH
             <div className="arena-dialog-actions">
               <button className="primary-button" onClick={onTogglePause}><Play size={16} /> Tiếp tục trận đấu</button>
               <button className="arena-secondary-button" onClick={() => setShowRestartConfirm(true)}><RotateCcw size={15} /> Chơi lại từ đầu</button>
+            </div>
+          </div>
+        </div>
+      )}
+      {showHomeConfirm && (
+        <div className="arena-overlay" role="dialog" aria-modal="true" aria-labelledby="home-title">
+          <div className="arena-dialog">
+            <p className="eyebrow warm">QUAY VỀ BAN ĐẦU</p>
+            <h2 id="home-title">Về màn hình<br /><em>đầu tiên?</em></h2>
+            <p>Trận đấu hiện tại sẽ kết thúc. Nhân vật đã tạo và lưu vẫn được giữ nguyên.</p>
+            <div className="arena-dialog-actions">
+              <button className="primary-button" onClick={onBackHome}><Home size={16} /> Về màn hình đầu tiên</button>
+              <button className="arena-secondary-button" onClick={() => setShowHomeConfirm(false)}><X size={15} /> Ở lại trận đấu</button>
             </div>
           </div>
         </div>
