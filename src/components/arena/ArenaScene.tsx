@@ -285,6 +285,24 @@ function ProceduralFighter({ side, position }: { side: FighterSide; position: [n
   );
 }
 
+function removeRootMotion(clip: THREE.AnimationClip, includePelvisRotation = false): THREE.AnimationClip {
+  const rootNames = new Set(['root', 'hips', 'pelvis', 'armature', 'rootnode']);
+  const tracks = clip.tracks.filter((track) => {
+    const separator = track.name.lastIndexOf('.');
+    if (separator <= 0) return true;
+    const boneName = track.name.slice(0, separator)
+      .replace(/^mixamorig:?/i, '')
+      .replace(/[^a-z0-9]/gi, '')
+      .toLowerCase();
+    const property = track.name.slice(separator + 1).toLowerCase();
+    if (!rootNames.has(boneName)) return true;
+    if (property === 'position') return false;
+    if (includePelvisRotation && property === 'quaternion') return false;
+    return true;
+  });
+  return new THREE.AnimationClip(clip.name, clip.duration, tracks);
+}
+
 function applyRelaxedArmPose(model: THREE.Object3D): void {
   const normalize = (name: string) => name.replace(/^mixamorig:?/i, '').replace(/[^a-z0-9]/gi, '').toLowerCase();
   const bones = new Map<string, THREE.Bone>();
@@ -428,7 +446,7 @@ function UploadedModel({ url, side, onStatus, reportStatus = false, paused, anim
     for (const clip of idleCandidates) {
       const binding = checkClipAgainstSkeleton(clip, model);
       if (binding.normalizedClip && binding.matchedTracks > 0) {
-        normalizedIdle = binding.normalizedClip;
+        normalizedIdle = removeRootMotion(binding.normalizedClip, true);
         break;
       }
       lastReason = binding.reason;
@@ -502,7 +520,7 @@ function UploadedModel({ url, side, onStatus, reportStatus = false, paused, anim
       return;
     }
 
-    pendingAttackClipRef.current = binding.normalizedClip;
+    pendingAttackClipRef.current = removeRootMotion(binding.normalizedClip);
   }, [actionId, actionSlotId, slotClips, model, onStatus, reportStatus]);
 
   useEffect(() => {
@@ -518,7 +536,9 @@ function UploadedModel({ url, side, onStatus, reportStatus = false, paused, anim
     }
 
     const binding = checkClipAgainstSkeleton(sourceClip, model);
-    pendingApproachClipRef.current = binding.ok ? binding.normalizedClip : null;
+    pendingApproachClipRef.current = binding.ok && binding.normalizedClip
+      ? removeRootMotion(binding.normalizedClip)
+      : null;
   }, [actionId, isAttacker, slotClips.run, slotClips.walk, model]);
 
   useFrame((_, delta) => {
@@ -598,7 +618,7 @@ function UploadedModel({ url, side, onStatus, reportStatus = false, paused, anim
           : 1 - easeInOutCubic((recoilElapsed - 0.14) / 0.62);
       // A readable hit reaction: shove backward, lean away and briefly lift the body.
       fighterRoot.current.position.x = baseX + recoilDirection * 0.58 * stagger;
-      fighterRoot.current.position.y = 0.28 + 0.13 * stagger;
+      fighterRoot.current.position.y = 0.11 * stagger;
       fighterRoot.current.rotation.z = -recoilDirection * 0.24 * stagger;
 
       if (elapsed >= IMPACT_TIME && !attackAnimationStartedRef.current) {
@@ -620,7 +640,7 @@ function UploadedModel({ url, side, onStatus, reportStatus = false, paused, anim
 
     if (elapsed >= ACTION_DURATION) {
       fighterRoot.current.position.x = baseX;
-      fighterRoot.current.position.y = 0.28;
+      fighterRoot.current.position.y = 0;
       fighterRoot.current.rotation.z = 0;
       attackAnimationRef.current?.stop();
       attackAnimationRef.current = null;
