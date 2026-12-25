@@ -375,6 +375,25 @@ function UploadedModel({ url, side, onStatus, onIntroComplete, reportStatus = fa
     });
     return bones;
   }, [model]);
+  const proceduralWalkRig = useMemo(() => {
+    const normalize = (name: string) => name.replace(/^mixamorig:?/i, '').replace(/[^a-z0-9]/gi, '').toLowerCase();
+    const bones = new Map<string, THREE.Bone>();
+    model.traverse((object) => {
+      if ((object as THREE.Bone).isBone) bones.set(normalize(object.name), object as THREE.Bone);
+    });
+    const pick = (names: string[]) => names.map((name) => bones.get(name)).find(Boolean) ?? null;
+    const leftUpper = pick(['leftupleg', 'leftupperleg', 'leftthigh']);
+    const rightUpper = pick(['rightupleg', 'rightupperleg', 'rightthigh']);
+    const leftLower = pick(['leftleg', 'leftlowerleg', 'leftcalf']);
+    const rightLower = pick(['rightleg', 'rightlowerleg', 'rightcalf']);
+    return [
+      leftUpper ? { bone: leftUpper, base: leftUpper.quaternion.clone(), kind: 'thigh' as const, phase: 0 } : null,
+      rightUpper ? { bone: rightUpper, base: rightUpper.quaternion.clone(), kind: 'thigh' as const, phase: Math.PI } : null,
+      leftLower ? { bone: leftLower, base: leftLower.quaternion.clone(), kind: 'shin' as const, phase: Math.PI } : null,
+      rightLower ? { bone: rightLower, base: rightLower.quaternion.clone(), kind: 'shin' as const, phase: 0 } : null,
+    ].filter((item): item is NonNullable<typeof item> => item !== null);
+  }, [model]);
+
   const restoreBindPose = () => {
     mixer.stopAllAction();
     for (const item of bindPose) {
@@ -564,6 +583,19 @@ function UploadedModel({ url, side, onStatus, onIntroComplete, reportStatus = fa
       fighterRoot.current.position.x = entryStartX + (baseX - entryStartX) * eased;
       fighterRoot.current.position.y = 0;
       fighterRoot.current.rotation.z = 0;
+
+      if (!introAnimationRef.current && proceduralWalkRig.length > 0) {
+        const cycle = (introElapsedRef.current ?? 0) * Math.PI * 2 * 1.25;
+        for (const leg of proceduralWalkRig) {
+          const stride = Math.sin(cycle + leg.phase);
+          const angle = leg.kind === 'thigh'
+            ? stride * 0.28
+            : Math.max(0, stride) * 0.36;
+          const swing = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), angle);
+          leg.bone.quaternion.copy(leg.base).multiply(swing);
+        }
+        model.updateMatrixWorld(true);
+      }
 
       if (progress >= 1) {
         fighterRoot.current.position.x = baseX;
