@@ -22,6 +22,113 @@ const IMPACT_TIME = 0.82;
 const RETURN_START = 1.18;
 const ACTION_DURATION = 1.72;
 
+
+// /* Ambient integration pass: upright roots and village-matched lighting */
+
+function applyNeutralGuardPoseToBones(
+  model: THREE.Group,
+  bindPose: { bone: THREE.Bone; position: THREE.Vector3; quaternion: THREE.Quaternion; scale: THREE.Vector3 }[],
+): boolean {
+  const normalize = (name: string) => name
+    .replace(/^mixamorig:?/i, '')
+    .replace(/[^a-z0-9]/gi, '')
+    .toLowerCase();
+  const byName = new Map(bindPose.map((entry) => [normalize(entry.bone.name), entry]));
+  const pick = (aliases: string[]) => aliases
+    .map((alias) => byName.get(alias))
+    .find((entry): entry is (typeof bindPose)[number] => Boolean(entry));
+
+  const applyLocalZ = (entry: (typeof bindPose)[number] | undefined, angle: number) => {
+    if (!entry) return;
+    const swing = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), angle);
+    entry.bone.quaternion.copy(entry.quaternion).multiply(swing);
+  };
+
+  // A relaxed A-pose keeps the arms lowered and slightly ready, never stretched into a T.
+  const leftUpperArm = pick(['leftarm', 'leftupperarm', 'upperarml', 'arml', 'bip01lupperarm', 'bip001lupperarm', 'jbiplupperarm']);
+  const rightUpperArm = pick(['rightarm', 'rightupperarm', 'upperarmr', 'armr', 'bip01rupperarm', 'bip001rupperarm', 'jbiprupperarm']);
+  const leftForearm = pick(['leftforearm', 'leftlowerarm', 'forearml', 'lowerarml', 'bip01lforearm', 'bip001lforearm', 'jbipllowerarm']);
+  const rightForearm = pick(['rightforearm', 'rightlowerarm', 'forearmr', 'lowerarmr', 'bip01rforearm', 'bip001rforearm', 'jbiprlowerarm']);
+  const leftShoulder = pick(['leftshoulder', 'leftclavicle', 'shoulderl', 'claviclel']);
+  const rightShoulder = pick(['rightshoulder', 'rightclavicle', 'shoulderr', 'clavicler']);
+
+  applyLocalZ(leftShoulder, 0.08);
+  applyLocalZ(rightShoulder, -0.08);
+  applyLocalZ(leftUpperArm, 0.68);
+  applyLocalZ(rightUpperArm, -0.68);
+  applyLocalZ(leftForearm, 0.16);
+  applyLocalZ(rightForearm, -0.16);
+
+  model.updateMatrixWorld(true);
+  return Boolean(leftUpperArm || rightUpperArm);
+}
+
+function applyFlashPartyMaterialStyle(model: THREE.Group, side: FighterSide): void {
+  const rimVector = side === 'player'
+    ? new THREE.Vector3(0.92, 0.75, 0.48)
+    : new THREE.Vector3(0.58, 0.76, 0.5);
+  const cacheKey = side === 'player' ? 'flash-party-cyan-v1' : 'flash-party-coral-v1';
+
+  model.traverse((object) => {
+    if (!(object instanceof THREE.Mesh)) return;
+
+    const enhanceMaterial = (source: THREE.Material): THREE.Material => {
+      const material = source.clone();
+      if (material instanceof THREE.MeshStandardMaterial) {
+        // Keep the GLB/FBX base color and all authored texture maps intact.
+        // A slightly smoother surface gives the characters a polished, toy-like finish.
+        material.roughness = Math.max(material.roughness, 0.42);
+        material.metalness = Math.min(material.metalness, 0.18);
+        if (material.map) material.map.colorSpace = THREE.SRGBColorSpace;
+        if (material.emissiveMap) material.emissiveMap.colorSpace = THREE.SRGBColorSpace;
+
+        const originalCacheKey = material.customProgramCacheKey();
+        material.onBeforeCompile = (shader) => {
+          shader.fragmentShader = shader.fragmentShader.replace(
+            '#include <output_fragment>',
+            `
+              float partyLuminance = dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722));
+              outgoingLight = mix(vec3(partyLuminance), outgoingLight, 1.08) * 1.12 + vec3(0.018, 0.016, 0.012);
+              float partyFacing = max(dot(normalize(normal), normalize(vViewPosition)), 0.0);
+              float partyRim = pow(1.0 - partyFacing, 2.25);
+              outgoingLight += vec3(${rimVector.x.toFixed(3)}, ${rimVector.y.toFixed(3)}, ${rimVector.z.toFixed(3)}) * partyRim * 0.15;
+              #include <output_fragment>
+            `,
+          );
+        };
+        material.customProgramCacheKey = () => `${originalCacheKey}|${cacheKey}`;
+        material.needsUpdate = true;
+      }
+      return material;
+    };
+
+    object.material = Array.isArray(object.material)
+      ? object.material.map(enhanceMaterial)
+      : enhanceMaterial(object.material);
+  });
+}
+
+function FighterAccent({ color, paused }: { color: string; paused: boolean }) {
+  const ringRef = useRef<THREE.Mesh>(null);
+  const elapsedRef = useRef(0);
+
+  useFrame((_, delta) => {
+    if (paused || !ringRef.current) return;
+    elapsedRef.current += delta;
+    const pulse = 1 + Math.sin(elapsedRef.current * 2.4) * 0.035;
+    ringRef.current.scale.set(pulse, pulse, 1);
+    const material = ringRef.current.material as THREE.MeshBasicMaterial;
+    material.opacity = 0.075 + (Math.sin(elapsedRef.current * 2.4) + 1) * 0.012;
+  });
+
+  return (
+    <mesh ref={ringRef} position={[0, 0.025, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+      <ringGeometry args={[0.72, 0.84, 64]} />
+      <meshBasicMaterial color={color} transparent opacity={0.085} depthWrite={false} toneMapped={false} />
+    </mesh>
+  );
+}
+
 function clamp01(value: number): number {
   return Math.max(0, Math.min(1, value));
 }
@@ -81,21 +188,28 @@ export function ArenaScene({ playerModelUrl, npcModelUrl, onModelStatus, onIntro
     <div className="arena-canvas-shell">
       <Canvas
         shadows
-        dpr={[1, 2]}
-        camera={{ position: [0, 6.25, 10.5], fov: 39 }}
-        gl={{ antialias: true, powerPreference: 'high-performance', alpha: true }}
+        dpr={[1.25, 2]}
+        camera={{ position: [0, 5.55, 9.55], fov: 35 }}
+        gl={{ antialias: true, powerPreference: 'high-performance', alpha: true, precision: 'highp' }}
         onCreated={({ camera }) => {
-          camera.position.set(0, 6.25, 10.5);
-          camera.lookAt(0, 2.1, 0);
+          camera.position.set(0, 5.55, 9.55);
+          camera.lookAt(0, 1.75, 0);
+          if (camera instanceof THREE.PerspectiveCamera) {
+            camera.fov = 35;
+            camera.updateProjectionMatrix();
+          }
         }}
       >
-        <ambientLight intensity={0.7} color="#fff2dc" />
-        <hemisphereLight intensity={0.55} color="#d9f0ff" groundColor="#3d4834" />
+        <ambientLight intensity={0.94} color="#fff4e3" />
+        <hemisphereLight intensity={1.08} color="#f1f2df" groundColor="#766348" />
+        {/* const ARENA_CAMERA_POLISH = 'front-fill-rim-v1';: softer frontal fill and a subtle warm rim make uploaded materials read more clearly. */}
+        <directionalLight position={[0, 5.5, 8]} intensity={0.92} color="#fff2df" />
+        <directionalLight position={[0, 6, -5]} intensity={0.68} color="#e2ebd1" />
         <directionalLight
           castShadow
           position={[-5, 9, 5]}
-          intensity={1.9}
-          color="#ffe0a3"
+          intensity={2.1}
+          color="#ffe5b5"
           shadow-mapSize={[2048, 2048]}
           shadow-camera-left={-10}
           shadow-camera-right={10}
@@ -148,7 +262,7 @@ function PhysicalImpact({ action, paused }: { action: Exclude<BattleAction, null
   const direction = action.attacker === 'player' ? 1 : -1;
   const defenderX = action.attacker === 'player' ? FIGHTER_BASE_X : -FIGHTER_BASE_X;
   const hitX = defenderX - direction * 0.43;
-  const color = action.attacker === 'player' ? '#f5c66b' : '#e78985';
+  const color = action.attacker === 'player' ? '#e7c37e' : '#c98e74';
 
   useFrame((_, delta) => {
     if (paused) return;
@@ -202,7 +316,7 @@ function PhysicalImpact({ action, paused }: { action: Exclude<BattleAction, null
           return (
             <mesh key={index} position={[Math.cos(angle) * 0.27, Math.sin(angle) * 0.27, 0]} rotation={[0, 0, angle]}>
               <capsuleGeometry args={[0.018, 0.16, 3, 6]} />
-              <meshBasicMaterial color={index % 2 ? color : '#fff0c6'} toneMapped={false} />
+              <meshBasicMaterial color={index % 2 ? color : '#fff0c6'} toneMapped={true} />
             </mesh>
           );
         })}
@@ -334,6 +448,10 @@ function UploadedModel({ url, side, onStatus, onIntroComplete, reportStatus = fa
   const gltf = useGLTF(url) as unknown as { scene: THREE.Group; animations: THREE.AnimationClip[] };
   const model = useMemo(() => {
     const cloned = cloneSkinned(gltf.scene) as THREE.Group;
+    // Normalize the imported scene root: keep its heading, but remove accidental roll/pitch.
+    // This does not alter the uploaded skeleton, mesh geometry, or authored textures.
+    cloned.rotation.x = 0;
+    cloned.rotation.z = 0;
     cloned.traverse((object) => {
       if (object instanceof THREE.Mesh) {
         object.castShadow = true;
@@ -342,9 +460,10 @@ function UploadedModel({ url, side, onStatus, onIntroComplete, reportStatus = fa
         object.frustumCulled = false;
       }
     });
+    applyFlashPartyMaterialStyle(cloned, side);
     cloned.updateMatrixWorld(true);
     return cloned;
-  }, [gltf.scene]);
+  }, [gltf.scene, side]);
   const modelPlacement = useMemo(() => {
     model.updateMatrixWorld(true);
     const bounds = new THREE.Box3().setFromObject(model);
@@ -401,11 +520,13 @@ function UploadedModel({ url, side, onStatus, onIntroComplete, reportStatus = fa
       item.bone.quaternion.copy(item.quaternion);
       item.bone.scale.copy(item.scale);
     }
-    model.updateMatrixWorld(true);
+    // A bind pose may be a T-pose; always convert the fallback into a neutral guard stance.
+    applyNeutralGuardPoseToBones(model, bindPose);
   };
 
   const idleActionRef = useRef<THREE.AnimationAction | null>(null);
   const attackActionRef = useRef<THREE.AnimationAction | null>(null);
+  const introStartedRef = useRef(false);
   const [slotClips, setSlotClips] = useState<Partial<Record<AnimationSlotId, THREE.AnimationClip>>>({});
   const [clipsReady, setClipsReady] = useState(false);
 
@@ -435,9 +556,13 @@ function UploadedModel({ url, side, onStatus, onIntroComplete, reportStatus = fa
   }, [animationRecords]);
 
   useEffect(() => {
-    const idleCandidates = slotClips.idle ? [slotClips.idle] : [];
+    const embeddedIdleCandidates = gltf.animations.filter((clip) => /idle|stand|breath|neutral|rest/i.test(clip.name));
+    const idleCandidates = [
+      ...(slotClips.idle ? [slotClips.idle] : []),
+      ...embeddedIdleCandidates,
+    ];
     let normalizedIdle: THREE.AnimationClip | null = null;
-    let lastReason = 'Không có slot Idle được tải lên.';
+    let lastReason = 'Không có Idle hợp lệ trong slot tải lên hoặc trong mô hình.';
 
     for (const clip of idleCandidates) {
       const binding = checkClipAgainstSkeleton(clip, model);
@@ -449,11 +574,13 @@ function UploadedModel({ url, side, onStatus, onIntroComplete, reportStatus = fa
     }
 
     if (!normalizedIdle) {
-      if (reportStatus) onStatus(`Đang dùng tư thế mặc định của nhân vật. ${lastReason}`);
+      if (!introStartedRef.current) restoreBindPose();
+      if (reportStatus) onStatus(`Không có Idle hợp lệ; đã dùng tư thế thủ thế dự phòng. ${lastReason}`);
       return;
     }
 
-    // Use the uploaded Idle clip as authored, while filtering only whole-rig drift.
+    // Start unkeyed bones from the relaxed guard pose, then play the authored Idle clip.
+    if (!introStartedRef.current) restoreBindPose();
     const action = mixer.clipAction(normalizedIdle);
     action.reset().fadeIn(0.24).play();
     idleActionRef.current = action;
@@ -469,7 +596,6 @@ function UploadedModel({ url, side, onStatus, onIntroComplete, reportStatus = fa
 
   const fighterRoot = useRef<THREE.Group>(null);
   const introElapsedRef = useRef<number | null>(null);
-  const introStartedRef = useRef(false);
   const introAnimationRef = useRef<THREE.AnimationAction | null>(null);
   const introCompletionRef = useRef(onIntroComplete);
   introCompletionRef.current = onIntroComplete;
@@ -492,8 +618,8 @@ function UploadedModel({ url, side, onStatus, onIntroComplete, reportStatus = fa
     introElapsedRef.current = 0;
     fighterRoot.current.position.set(entryStartX, 0, FIGHTER_BASE_Z);
 
-    // The entry begins from a clean bind pose, then plays the uploaded Walk/Run clip in place.
-    mixer.stopAllAction();
+    // The entry begins from a clean guard stance, then plays the uploaded Walk/Run clip in place.
+    restoreBindPose();
     introAnimationRef.current = null;
     if (idleActionRef.current) idleActionRef.current.stop();
 
@@ -575,6 +701,13 @@ function UploadedModel({ url, side, onStatus, onIntroComplete, reportStatus = fa
     }
 
     if (!fighterRoot.current) return;
+
+    // Keep only the scene/model roots upright after animation mixer updates.
+    // Bone-level performance animations remain untouched.
+    fighterRoot.current.rotation.x = 0;
+    fighterRoot.current.rotation.z = 0;
+    model.rotation.x = 0;
+    model.rotation.z = 0;
 
     if (introElapsedRef.current !== null) {
       if (!paused) introElapsedRef.current += delta;
@@ -739,6 +872,9 @@ function UploadedModel({ url, side, onStatus, onIntroComplete, reportStatus = fa
       visible={clipsReady}
       rotation={[0, side === 'player' ? Math.PI / 2 : -Math.PI / 2, 0]}
     >
+      <FighterAccent color={side === 'player' ? '#d9b879' : '#9eae78'} paused={paused} />
+      <pointLight position={[0.62, 2.05, -0.72]} color="#f6e5c7" intensity={0.38} distance={4.2} decay={2} />
+      <pointLight position={[-0.48, 1.05, 0.72]} color="#d8e2c4" intensity={0.2} distance={3.5} decay={2} />
       <mesh position={[0, 0.012, 0]} rotation={[-Math.PI / 2, 0, 0]} scale={[0.92, 0.44, 1]} renderOrder={-1}>
         <planeGeometry args={[1.8, 1.8]} />
         <shaderMaterial

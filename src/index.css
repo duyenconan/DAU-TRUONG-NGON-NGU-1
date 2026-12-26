@@ -329,8 +329,8 @@ h1 em, h2 em { color: var(--clay-300); font-style: italic; }
 
 /* Stage 1: real-time 3D arena */
 .battle-3d-screen { position: relative; min-height: 100vh; height: 100vh; overflow: hidden; color: var(--paper); background: #607b69; }
-.arena-canvas-shell { position: absolute; inset: 0; z-index: 0; background: #5d594b url('/越南古村武术祭坛晨曦 copy.png') center center / cover no-repeat; }
-.arena-assets-loading { position: absolute; inset: 0; z-index: 0; display: grid; place-items: center; padding: 24px; color: #f4ebd9; background: linear-gradient(rgba(15,24,19,.18), rgba(15,24,19,.38)), url('/越南古村武术祭坛晨曦 copy.png') center center / cover no-repeat; font-size: 11px; font-weight: 800; letter-spacing: .22em; text-shadow: 0 2px 12px rgba(0,0,0,.7); }
+.arena-canvas-shell { position: absolute; inset: 0; z-index: 0; background: #5d594b url('/arena-backdrop.png') center center / cover no-repeat; }
+.arena-assets-loading { position: absolute; inset: 0; z-index: 0; display: grid; place-items: center; padding: 24px; color: #f4ebd9; background: linear-gradient(rgba(15,24,19,.18), rgba(15,24,19,.38)), url('/arena-backdrop.png') center center / cover no-repeat; font-size: 11px; font-weight: 800; letter-spacing: .22em; text-shadow: 0 2px 12px rgba(0,0,0,.7); }
 .arena-canvas-shell canvas { display: block; touch-action: none; }
 .arena-vignette { position: absolute; z-index: 1; inset: 0; pointer-events: none; background: linear-gradient(180deg, rgba(12,26,21,.7), transparent 25%, transparent 63%, rgba(12,25,21,.84)), linear-gradient(90deg, rgba(12,26,21,.42), transparent 35%, transparent 65%, rgba(12,26,21,.36)); }
 .arena-header { position: absolute; z-index: 4; top: 0; right: 0; left: 0; width: auto; background: linear-gradient(rgba(9,23,18,.55), transparent); }
@@ -681,3 +681,596 @@ h1 em, h2 em { color: var(--clay-300); font-style: italic; }
 
 /* Hide the arena model diagnostics panel so the battlefield stays clear. */
 .arena-model-panel { display: none !important; }
+
+
+/* Visual polish pass 01: refined martial-arts arena HUD */
+.battle-3d-screen {
+  isolation: isolate;
+  background: #263a30;
+}
+
+.arena-vignette {
+  background:
+    linear-gradient(180deg, rgba(8, 20, 16, .76) 0%, rgba(8, 20, 16, .12) 24%, transparent 47%, rgba(8, 20, 16, .22) 66%, rgba(8, 20, 16, .88) 100%),
+    linear-gradient(90deg, rgba(8, 20, 16, .34), transparent 28%, transparent 72%, rgba(8, 20, 16, .34));
+}
+
+.arena-fighter-hud {
+  top: 102px;
+  width: min(260px, 22vw);
+  padding: 15px 17px 13px;
+  overflow: hidden;
+  border: 1px solid rgba(246, 241, 231, .28);
+  border-radius: 7px;
+  background:
+    linear-gradient(135deg, rgba(28, 51, 40, .94), rgba(11, 25, 21, .86)),
+    rgba(18, 36, 29, .9);
+  box-shadow: 0 16px 42px rgba(0, 0, 0, .28), inset 0 1px 0 rgba(255, 255, 255, .08);
+  backdrop-filter: blur(14px) saturate(1.12);
+}
+
+.arena-fighter-hud::before {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, rgba(232, 185, 91, .8), transparent);
+  content: "";
+}
+
+.arena-player-hud {
+  left: clamp(18px, 4vw, 64px);
+  border-left: 3px solid var(--jade-400);
+}
+
+.arena-npc-hud {
+  right: clamp(18px, 4vw, 64px);
+  border-right: 3px solid var(--rose-300);
+}
+
+.arena-fighter-hud span {
+  color: rgba(232, 206, 157, .88);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: .19em;
+}
+
+.arena-fighter-hud strong {
+  margin: 6px 0 11px;
+  overflow: hidden;
+  font-size: clamp(16px, 1.55vw, 21px);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-shadow: 0 2px 12px rgba(0, 0, 0, .28);
+}
+
+.arena-fighter-hud small {
+  margin-top: 7px;
+  color: rgba(246, 241, 231, .76);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: .04em;
+}
+
+.arena-hp-track {
+  height: 8px;
+  border: 1px solid rgba(246, 241, 231, .12);
+  border-radius: 99px;
+  background: rgba(0, 0, 0, .42);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, .45);
+}
+
+.arena-hp-track i {
+  border-radius: inherit;
+  box-shadow: 0 0 12px rgba(148, 191, 134, .34);
+  transition: width .55s cubic-bezier(.2, .75, .25, 1);
+}
+
+.arena-hp-track.npc i {
+  box-shadow: 0 0 12px rgba(188, 96, 87, .42);
+}
+
+.arena-stage-badge {
+  top: 108px;
+  min-width: 170px;
+  padding: 9px 16px 10px;
+  border: 1px solid rgba(232, 185, 91, .28);
+  border-radius: 7px;
+  background: linear-gradient(135deg, rgba(20, 39, 31, .78), rgba(20, 32, 27, .52));
+  box-shadow: 0 10px 28px rgba(0, 0, 0, .15);
+  backdrop-filter: blur(9px);
+}
+
+.arena-stage-badge span {
+  font-size: 8px;
+  letter-spacing: .22em;
+}
+
+.arena-stage-badge strong {
+  font-size: 18px;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, .45);
+}
+
+.arena-stage-badge small {
+  font-size: 9px;
+}
+
+.arena-question-panel {
+  bottom: clamp(18px, 3.2vh, 34px);
+  width: min(600px, 47vw);
+  padding: 19px 21px 20px;
+  overflow: hidden;
+  border: 1px solid rgba(232, 185, 91, .42);
+  border-radius: 10px;
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(232, 185, 91, .12), transparent 55%),
+    linear-gradient(145deg, rgba(26, 48, 38, .97), rgba(9, 23, 19, .96));
+  box-shadow:
+    0 24px 65px rgba(0, 0, 0, .4),
+    0 0 0 1px rgba(255, 255, 255, .035) inset,
+    0 1px 0 rgba(255, 255, 255, .11) inset;
+  backdrop-filter: blur(18px) saturate(1.15);
+}
+
+.arena-question-panel::before {
+  display: block;
+  margin: -1px 0 12px;
+  color: rgba(232, 185, 91, .83);
+  content: "THỬ THÁCH NGÔN NGỮ  ·  中文挑战";
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: .2em;
+  text-align: center;
+}
+
+.arena-question-panel::after {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 34%;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, var(--sun-300), transparent);
+  content: "";
+  transform: translateX(-50%);
+}
+
+.arena-question-label {
+  padding-bottom: 9px;
+  border-bottom: 1px solid rgba(246, 241, 231, .11);
+  font-size: 9px;
+}
+
+.question-timer b {
+  min-width: 50px;
+  padding: 5px 10px;
+  border-radius: 5px;
+  background: rgba(232, 185, 91, .09);
+  box-shadow: 0 0 16px rgba(232, 185, 91, .07);
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+
+.question-timer.urgent b {
+  background: rgba(188, 96, 87, .14);
+  box-shadow: 0 0 18px rgba(188, 96, 87, .2);
+}
+
+.arena-question-panel > strong {
+  margin-top: 12px;
+  font-size: clamp(31px, 3vw, 39px);
+  letter-spacing: .04em;
+  text-shadow: 0 3px 16px rgba(0, 0, 0, .3);
+}
+
+.arena-question-panel > em {
+  margin-top: 4px;
+  color: #e5bd82;
+  font-size: 12px;
+  letter-spacing: .12em;
+}
+
+.arena-answer-grid {
+  gap: 9px;
+  margin-top: 16px;
+}
+
+.arena-answer-grid .answer-button {
+  position: relative;
+  min-height: 49px;
+  padding: 9px 12px;
+  border: 1px solid rgba(246, 241, 231, .18);
+  border-radius: 6px;
+  background: linear-gradient(135deg, rgba(246, 241, 231, .09), rgba(246, 241, 231, .035));
+  box-shadow: 0 3px 10px rgba(0, 0, 0, .12), inset 0 1px 0 rgba(255, 255, 255, .045);
+  font-size: 12px;
+  transition: transform .18s ease, border-color .18s ease, background .18s ease, box-shadow .18s ease;
+}
+
+.arena-answer-grid .answer-button > span {
+  width: 25px;
+  height: 25px;
+  flex-basis: 25px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, .17);
+}
+
+.arena-answer-grid .answer-button:hover:not(:disabled) {
+  transform: translateY(-2px);
+  border-color: rgba(232, 185, 91, .78);
+  background: linear-gradient(135deg, rgba(232, 185, 91, .2), rgba(232, 185, 91, .07));
+  box-shadow: 0 8px 18px rgba(0, 0, 0, .2), 0 0 18px rgba(232, 185, 91, .08);
+}
+
+.arena-answer-grid .answer-button:focus-visible {
+  outline: 2px solid var(--sun-300);
+  outline-offset: 3px;
+}
+
+.arena-answer-grid .answer-button.answer-correct {
+  border-color: rgba(148, 191, 134, .9);
+  background: linear-gradient(135deg, rgba(86, 139, 82, .42), rgba(39, 83, 52, .34));
+  box-shadow: 0 0 22px rgba(148, 191, 134, .13), inset 0 0 18px rgba(148, 191, 134, .06);
+}
+
+.arena-answer-grid .answer-button.answer-wrong {
+  border-color: rgba(220, 125, 111, .9);
+  background: linear-gradient(135deg, rgba(159, 65, 58, .38), rgba(93, 36, 36, .34));
+  box-shadow: 0 0 22px rgba(188, 96, 87, .14), inset 0 0 18px rgba(188, 96, 87, .06);
+}
+
+.arena-answer-grid .answer-button.answer-muted {
+  filter: saturate(.45);
+  opacity: .38;
+}
+
+.battle-feedback {
+  top: 43%;
+  gap: 12px;
+  padding: 13px 21px;
+  border: 1px solid rgba(232, 185, 91, .5);
+  border-radius: 7px;
+  background: linear-gradient(135deg, rgba(31, 55, 42, .97), rgba(12, 28, 22, .97));
+  box-shadow: 0 18px 48px rgba(0, 0, 0, .34), 0 0 28px rgba(232, 185, 91, .1);
+  backdrop-filter: blur(12px);
+}
+
+.feedback-correct .feedback-icon {
+  color: #14241b;
+  background: var(--jade-400);
+  box-shadow: 0 0 18px rgba(148, 191, 134, .24);
+}
+
+.feedback-incorrect .feedback-icon,
+.feedback-timeout .feedback-icon {
+  color: var(--paper);
+  background: var(--rose-500);
+  box-shadow: 0 0 18px rgba(188, 96, 87, .24);
+}
+
+.battle-feedback strong {
+  font-size: 11px;
+  letter-spacing: .08em;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, .32);
+}
+
+.arena-controls-hint {
+  display: none;
+}
+
+.arena-overlay {
+  background: rgba(5, 14, 11, .78);
+  backdrop-filter: blur(11px);
+}
+
+.arena-dialog {
+  border-radius: 9px;
+  box-shadow: 0 30px 90px rgba(0, 0, 0, .52), inset 0 1px 0 rgba(255, 255, 255, .07);
+}
+
+@media (max-width: 900px) {
+  .arena-fighter-hud {
+    top: 93px;
+    width: min(205px, 25vw);
+    padding: 12px 13px 11px;
+  }
+  .arena-stage-badge {
+    top: 98px;
+    min-width: 142px;
+    padding: 8px 11px;
+  }
+  .arena-stage-badge strong {
+    font-size: 15px;
+  }
+  .arena-question-panel {
+    bottom: 18px;
+    width: min(500px, 52vw);
+    padding: 15px;
+  }
+  .arena-answer-grid {
+    gap: 7px;
+  }
+}
+
+@media (max-width: 700px) {
+  .arena-vignette {
+    background:
+      linear-gradient(180deg, rgba(8, 20, 16, .73), transparent 28%, rgba(8, 20, 16, .12) 48%, rgba(8, 20, 16, .9) 100%),
+      linear-gradient(90deg, rgba(8, 20, 16, .18), transparent 50%, rgba(8, 20, 16, .18));
+  }
+  .arena-fighter-hud {
+    top: 80px;
+    width: calc(50% - 22px);
+    padding: 10px 11px;
+    border-radius: 6px;
+  }
+  .arena-player-hud {
+    left: 10px;
+  }
+  .arena-npc-hud {
+    right: 10px;
+  }
+  .arena-fighter-hud strong {
+    margin: 4px 0 7px;
+    font-size: clamp(12px, 3.4vw, 15px);
+  }
+  .arena-fighter-hud span {
+    font-size: 7px;
+  }
+  .arena-fighter-hud small {
+    font-size: 8px;
+  }
+  .arena-hp-track {
+    height: 6px;
+  }
+  .arena-stage-badge {
+    top: 157px;
+    min-width: 0;
+    padding: 5px 10px;
+  }
+  .arena-stage-badge span {
+    font-size: 7px;
+  }
+  .arena-stage-badge strong {
+    font-size: 12px;
+  }
+  .arena-stage-badge small {
+    display: none;
+  }
+  .arena-question-panel {
+    right: 10px;
+    bottom: 10px;
+    left: 10px;
+    width: auto;
+    padding: 12px;
+    border-radius: 8px;
+    transform: none;
+  }
+  .arena-question-panel::before {
+    margin-bottom: 7px;
+    font-size: 7px;
+  }
+  .arena-question-label {
+    padding-bottom: 6px;
+    font-size: 8px;
+  }
+  .arena-question-panel > strong {
+    margin-top: 8px;
+    font-size: 27px;
+  }
+  .arena-question-panel > em {
+    font-size: 10px;
+  }
+  .arena-answer-grid {
+    gap: 6px;
+    margin-top: 10px;
+  }
+  .arena-answer-grid .answer-button {
+    min-height: 42px;
+    padding: 6px 8px;
+    font-size: 10px;
+  }
+  .arena-answer-grid .answer-button > span {
+    width: 21px;
+    height: 21px;
+    flex-basis: 21px;
+    font-size: 9px;
+  }
+  .battle-feedback {
+    top: 39%;
+    max-width: calc(100% - 24px);
+    padding: 10px 13px;
+    white-space: normal;
+  }
+  .battle-feedback strong {
+    font-size: 9px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .arena-hp-track i,
+  .arena-answer-grid .answer-button {
+    transition: none;
+  }
+  .question-timer.urgent b {
+    animation: none;
+  }
+}
+
+
+/* Visual polish pass 02: keep the fighters visible */
+.arena-question-panel {
+  left: 50%;
+  bottom: clamp(14px, 2.2vh, 24px);
+  display: grid;
+  grid-template-columns: minmax(150px, .72fr) minmax(0, 2fr);
+  grid-template-rows: auto auto auto;
+  align-items: center;
+  column-gap: 18px;
+  row-gap: 3px;
+  width: min(820px, 72vw);
+  padding: 12px 17px;
+  border-radius: 9px;
+  background:
+    linear-gradient(135deg, rgba(17, 34, 27, .90), rgba(9, 22, 18, .88));
+  box-shadow: 0 12px 34px rgba(0, 0, 0, .28), inset 0 1px 0 rgba(255, 255, 255, .07);
+  backdrop-filter: blur(9px) saturate(1.06);
+}
+
+.arena-question-panel::before {
+  display: none;
+}
+
+.arena-question-label {
+  grid-column: 1 / -1;
+  grid-row: 1;
+  padding-bottom: 7px;
+}
+
+.arena-question-panel > strong {
+  grid-column: 1;
+  grid-row: 2;
+  align-self: end;
+  margin: 0;
+  font-size: clamp(27px, 2.5vw, 36px);
+}
+
+.arena-question-panel > em {
+  grid-column: 1;
+  grid-row: 3;
+  align-self: start;
+  margin: 0;
+  font-size: 10px;
+}
+
+.arena-answer-grid {
+  grid-column: 2;
+  grid-row: 2 / 4;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-self: stretch;
+  gap: 7px;
+  margin: 0;
+}
+
+.arena-answer-grid .answer-button {
+  min-width: 0;
+  min-height: 58px;
+  justify-content: flex-start;
+  gap: 7px;
+  padding: 7px 8px;
+  font-size: 10px;
+  line-height: 1.25;
+}
+
+.arena-answer-grid .answer-button > span {
+  width: 21px;
+  height: 21px;
+  flex-basis: 21px;
+  font-size: 9px;
+}
+
+.arena-fighter-hud {
+  top: 92px;
+  width: min(245px, 21vw);
+  padding: 12px 15px 11px;
+  background: linear-gradient(135deg, rgba(17, 35, 27, .76), rgba(9, 22, 18, .68));
+  box-shadow: 0 10px 28px rgba(0, 0, 0, .18);
+  backdrop-filter: blur(7px);
+}
+
+.arena-fighter-hud strong {
+  font-size: clamp(15px, 1.35vw, 19px);
+}
+
+.arena-stage-badge {
+  top: 99px;
+  padding: 7px 12px;
+  background: rgba(17, 34, 27, .52);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, .12);
+  backdrop-filter: blur(5px);
+}
+
+@media (max-width: 900px) {
+  .arena-question-panel {
+    width: min(760px, 82vw);
+    column-gap: 12px;
+    padding: 11px 13px;
+  }
+  .arena-question-panel > strong {
+    font-size: 27px;
+  }
+  .arena-answer-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+  }
+  .arena-answer-grid .answer-button {
+    min-height: 39px;
+    padding: 5px 7px;
+  }
+}
+
+@media (max-width: 700px) {
+  .arena-fighter-hud {
+    top: 77px;
+    width: calc(50% - 20px);
+    padding: 9px 10px;
+    border-radius: 5px;
+  }
+  .arena-player-hud { left: 9px; }
+  .arena-npc-hud { right: 9px; }
+  .arena-fighter-hud strong {
+    font-size: clamp(11px, 3vw, 14px);
+  }
+  .arena-stage-badge {
+    top: 142px;
+    padding: 5px 9px;
+  }
+  .arena-question-panel {
+    right: 9px;
+    bottom: 9px;
+    left: 9px;
+    grid-template-columns: 1fr;
+    grid-template-rows: auto auto auto auto;
+    gap: 3px;
+    width: auto;
+    padding: 10px 11px;
+    transform: none;
+  }
+  .arena-question-label {
+    grid-column: 1;
+    grid-row: 1;
+    padding-bottom: 5px;
+    font-size: 7px;
+  }
+  .arena-question-panel > strong {
+    grid-column: 1;
+    grid-row: 2;
+    font-size: 25px;
+  }
+  .arena-question-panel > em {
+    grid-column: 1;
+    grid-row: 3;
+    font-size: 9px;
+  }
+  .arena-answer-grid {
+    grid-column: 1;
+    grid-row: 4;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: auto;
+    gap: 5px;
+    margin-top: 5px;
+  }
+  .arena-answer-grid .answer-button {
+    min-height: 37px;
+    font-size: 9px;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .arena-question-panel,
+  .arena-fighter-hud,
+  .arena-stage-badge {
+    backdrop-filter: none;
+    background: rgba(9, 22, 18, .97);
+  }
+}
