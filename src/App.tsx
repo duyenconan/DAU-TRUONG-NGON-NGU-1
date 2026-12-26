@@ -451,8 +451,7 @@ type BattleScreenProps = {
 const roundSeconds = 10;
 
 function BattleScreen({ assetsReady, question, questionNumber, totalQuestions, playerHp, npcHp, score, answeredIndex, feedback, battleOver, paused, onTogglePause, onRestart, onBackHome, battleAction, playerAnimations, npcAnimations, onAnswer, onTimeout, playerModelUrl, npcModelUrl, playerCharacterName, npcCharacterName }: BattleScreenProps) {
-  const [modelStatus, setModelStatus] = useState('Mô hình đã chọn sẽ xuất hiện nguyên trạng trong võ đài.');
-  const handleModelStatus = useCallback((status: string) => setModelStatus(status), []);
+  const handleModelStatus = useCallback(() => undefined, []);
   const [timeLeft, setTimeLeft] = useState(roundSeconds);
   const [introComplete, setIntroComplete] = useState(false);
   const [showRestartConfirm, setShowRestartConfirm] = useState(false);
@@ -494,7 +493,6 @@ function BattleScreen({ assetsReady, question, questionNumber, totalQuestions, p
       <div className="arena-vignette" />
       <header className="battle-header arena-header">
         <div className="battle-brand"><div className="brand-seal small"><Swords size={17} /></div><span>ĐẤU TRƯỜNG <b>NGÔN NGỮ</b></span></div>
-        <div className="round-pill"><span className="live-dot" /> VÕ ĐÀI 3D <span className="round-divider" /> GIAI ĐOẠN 01</div>
         <div className="arena-header-right">
           <div className="score-pill"><Target size={16} /> <strong>{String(score).padStart(3, '0')}</strong><span>ĐIỂM</span></div>
           <div className="arena-battle-actions">
@@ -532,14 +530,6 @@ function BattleScreen({ assetsReady, question, questionNumber, totalQuestions, p
       </header>
       <div className="arena-fighter-hud arena-player-hud"><span>CHIẾN BINH</span><strong>{playerCharacterName}</strong><div className="arena-hp-track"><i style={{ width: `${playerHp}%` }} /></div><small>HP {playerHp} / 100</small></div>
       <div className="arena-fighter-hud arena-npc-hud"><span>ĐỐI THỦ</span><strong>{npcCharacterName}</strong><div className="arena-hp-track npc"><i style={{ width: `${npcHp}%` }} /></div><small>HP {npcHp} / 100</small></div>
-      <div className="arena-stage-badge"><span>GIAI ĐOẠN 1</span><strong>Không gian võ đài</strong><small>Hai mô hình 3D đang đứng đối diện</small></div>
-      <aside className="arena-model-panel">
-        <div className="arena-panel-title"><span>NHÂN VẬT TRONG VÕ ĐÀI</span><Shield size={15} /></div>
-        <p>{modelStatus}</p>
-        <div className="arena-selected-model"><span>Người chơi</span><strong>{playerCharacterName}</strong><small>{playerModelUrl ? 'Mô hình GLB/GLTF đã xác nhận' : 'Đang dùng mẫu 3D Giai đoạn A'}</small></div>
-        <div className="arena-selected-model"><span>Đối thủ</span><strong>{npcCharacterName}</strong><small>{npcModelUrl ? 'Mô hình GLB/GLTF đã xác nhận' : 'Đang dùng mẫu 3D Giai đoạn A'}</small></div>
-        <small className="model-help">Muốn thay mô hình, quay lại mục Quản lý nhân vật để xác nhận tài nguyên mới.</small>
-      </aside>
       <div className="arena-question-panel">
         <div className="arena-question-label">
           <span>CÂU {String(questionNumber).padStart(2, '0')} / {String(totalQuestions).padStart(2, '0')}</span>
@@ -576,7 +566,6 @@ function BattleScreen({ assetsReady, question, questionNumber, totalQuestions, p
         {feedback === 'wrong' && <div className="battle-feedback feedback-incorrect"><span className="feedback-icon"><X size={16} /></span><strong>SAI RỒI! BẠN MẤT 10 HP</strong></div>}
         {feedback === 'timeout' && <div className="battle-feedback feedback-timeout"><span className="feedback-icon"><TimerOff size={16} /></span><strong>HẾT GIỜ! BẠN MẤT 10 HP</strong></div>}
       </div>
-      <div className="arena-controls-hint"><span>Kéo để xoay góc nhìn</span><span>Cuộn để phóng to / thu nhỏ</span></div>
       {paused && (
         <div className="arena-overlay" role="dialog" aria-modal="true" aria-labelledby="pause-title">
           <div className="arena-dialog">

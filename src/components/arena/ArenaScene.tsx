@@ -83,7 +83,13 @@ export function ArenaScene({ playerModelUrl, npcModelUrl, onModelStatus, onIntro
         shadows
         dpr={[1, 2]}
         camera={{ position: [0, 6.25, 10.5], fov: 39 }}
-        gl={{ antialias: true, powerPreference: 'high-performance', alpha: true }}
+        gl={{
+          antialias: true,
+          powerPreference: 'high-performance',
+          alpha: true,
+          toneMapping: THREE.ACESFilmicToneMapping,
+          toneMappingExposure: 1.08,
+        }}
         onCreated={({ camera }) => {
           camera.position.set(0, 6.25, 10.5);
           camera.lookAt(0, 2.1, 0);
@@ -104,6 +110,10 @@ export function ArenaScene({ playerModelUrl, npcModelUrl, onModelStatus, onIntro
           shadow-bias={-0.00015}
           shadow-normalBias={0.025}
         />
+        {/* Rim lights from behind: warm red on one side, cool blue on the other, so fighters separate from the background. */}
+        <directionalLight position={[-4.5, 4.5, -6]} intensity={1.35} color="#ff8f78" />
+        <directionalLight position={[4.5, 4.5, -6]} intensity={1.35} color="#86c8ff" />
+        <directionalLight position={[0, 3, 8]} intensity={0.45} color="#fff6e6" />
         <mesh receiveShadow rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.018, 0]}>
           <planeGeometry args={[70, 70]} />
           <shadowMaterial transparent opacity={0.26} />

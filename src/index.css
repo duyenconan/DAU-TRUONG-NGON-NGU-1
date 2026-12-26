@@ -681,3 +681,22 @@ h1 em, h2 em { color: var(--clay-300); font-style: italic; }
 
 /* Hide the arena model diagnostics panel so the battlefield stays clear. */
 .arena-model-panel { display: none !important; }
+
+/* ---- Võ đài: giảm khung chữ để nhân vật nổi bật ---- */
+.round-pill,
+.arena-stage-badge,
+.arena-controls-hint,
+.arena-model-panel { display: none !important; }
+
+.arena-fighter-hud { width: 168px; padding: 9px 12px; border-width: 1px 0 1px 0; background: rgba(18,36,29,.4); box-shadow: none; backdrop-filter: none; }
+.arena-player-hud { border-left: 3px solid var(--jade-400); }
+.arena-npc-hud { border-right: 3px solid var(--rose-300); }
+.arena-fighter-hud strong { margin: 4px 0 6px; font-size: 15px; }
+.arena-fighter-hud small { margin-top: 4px; font-size: 9px; }
+
+.arena-question-panel { bottom: 18px; width: min(470px, 42vw); padding: 11px 14px; background: rgba(18,36,29,.62); box-shadow: none; backdrop-filter: blur(4px); }
+.arena-question-panel > strong { margin-top: 6px; font-size: 26px; }
+.arena-answer-grid { margin-top: 10px; gap: 6px; }
+.arena-answer-grid .answer-button { min-height: 40px; padding: 7px 9px; background: rgba(246,241,231,.04); }
+
+.battle-feedback { top: 96px; }
