@@ -1,8 +1,11 @@
 const databaseName = 'dau-truong-ngon-ngu-assets';
-const databaseVersion = 2;
+const databaseVersion = 3;
 
 export const characterStoreName = 'characters';
 export const animationStoreName = 'animations';
+export const roundStoreName = 'rounds';
+export const vocabularyStoreName = 'vocabulary';
+export const progressStoreName = 'progress';
 
 export function openAssetDatabase(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -22,6 +25,16 @@ export function openAssetDatabase(): Promise<IDBDatabase> {
       }
       if (!database.objectStoreNames.contains(animationStoreName)) {
         database.createObjectStore(animationStoreName, { keyPath: 'key' });
+      }
+      // Add game configuration stores without modifying existing character/animation stores.
+      if (!database.objectStoreNames.contains(roundStoreName)) {
+        database.createObjectStore(roundStoreName, { keyPath: 'id' });
+      }
+      if (!database.objectStoreNames.contains(vocabularyStoreName)) {
+        database.createObjectStore(vocabularyStoreName, { keyPath: 'id' });
+      }
+      if (!database.objectStoreNames.contains(progressStoreName)) {
+        database.createObjectStore(progressStoreName, { keyPath: 'id' });
       }
     };
     request.onsuccess = () => resolve(request.result);

@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArenaScene } from '@/components/arena/ArenaScene';
 import { CharacterManager } from '@/components/characters/CharacterManager';
+import { RoundManager } from '@/components/RoundManager';
 import { listCharacters, type CharacterRecord } from '@/lib/characterStorage';
 import { useObjectUrl } from '@/lib/useObjectUrl';
 import { listAnimationsForCharacter, type AnimationRecord } from '@/lib/animationStorage';
 import type { AnimationSlotId } from '@/lib/animationSlots';
+import { HSK_STAGES, getArenaConfig, getUnlockedLevel, listVocabularyForLevel, saveUnlockedLevel, getVocabularyCounts, type ArenaRoundConfig, type HskStageId, type VocabularyEntry } from '@/lib/roundStorage';
 import {
   ArrowLeft,
   ArrowRight,
@@ -30,7 +32,7 @@ import {
   X,
 } from 'lucide-react';
 
-type Screen = 'home' | 'tutorial' | 'player' | 'npc' | 'language' | 'manager' | 'battle' | 'result';
+type Screen = 'home' | 'tutorial' | 'player' | 'npc' | 'language' | 'manager' | 'round-manager' | 'battle' | 'result';
 type BattleAction = {
   id: number;
   attacker: 'player' | 'npc';
@@ -76,13 +78,45 @@ function shuffleQuestions(): Question[] {
   return [...questionBank].sort(() => Math.random() - 0.5);
 }
 
+function buildQuestionsFromVocabulary(entries: VocabularyEntry[], total = 20): Question[] | null {
+  const uniqueEntryMap = new Map<string, VocabularyEntry>();
+  for (const entry of entries) {
+    if (entry.chinese.trim() && entry.meaning.trim()) {
+      uniqueEntryMap.set(entry.chinese + '|' + entry.meaning, entry);
+    }
+  }
+  const uniqueEntries = [...uniqueEntryMap.values()];
+  const usableMeanings = [...new Set(uniqueEntries.map((entry) => entry.meaning.trim()))];
+  if (uniqueEntries.length < 4 || usableMeanings.length < 4) return null;
+
+  const deck = [...uniqueEntries].sort(() => Math.random() - 0.5);
+  const questions: Question[] = [];
+  for (let index = 0; index < total; index += 1) {
+    const source = deck[index % deck.length];
+    const distractors = uniqueEntries
+      .filter((entry) => entry.chinese !== source.chinese && entry.meaning !== source.meaning)
+      .map((entry) => entry.meaning.trim());
+    const uniqueDistractors = [...new Set(distractors)].sort(() => Math.random() - 0.5).slice(0, 3);
+    if (uniqueDistractors.length < 3) return null;
+    const options = [source.meaning.trim(), ...uniqueDistractors].sort(() => Math.random() - 0.5);
+    questions.push({
+      chinese: source.chinese,
+      pinyin: source.pinyin || '',
+      meaning: source.meaning,
+      options,
+      correctIndex: options.indexOf(source.meaning.trim()),
+    });
+  }
+  return questions;
+}
+
 function preferredAnimationSlot(records: AnimationRecord[], choices: AnimationSlotId[], sequence = 0): AnimationSlotId | null {
   const available = choices.filter((slotId) => records.some((record) => record.slotId === slotId && record.status === 'ready'));
   return available.length > 0 ? available[sequence % available.length] : null;
 }
 
 function App() {
-  const [screen, setScreen] = useState<Screen>('home');
+  const [screen, setScreen] = useState<Screen>('round-manager');
   const [questions, setQuestions] = useState<Question[]>(shuffleQuestions);
   const [questionIndex, setQuestionIndex] = useState(0);
   const [playerHp, setPlayerHp] = useState(100);
@@ -102,12 +136,27 @@ function App() {
   const [animationsLoadedFor, setAnimationsLoadedFor] = useState<{ player: string | null; npc: string | null }>({ player: null, npc: null });
   const [playerCharacterId, setPlayerCharacterId] = useState<string | null>(null);
   const [npcCharacterId, setNpcCharacterId] = useState<string | null>(null);
-  const [managerReturnScreen, setManagerReturnScreen] = useState<'player' | 'npc'>('player');
+  const [managerReturnScreen, setManagerReturnScreen] = useState<'player' | 'npc' | 'round-manager'>('round-manager');
+  const [selectedLevel, setSelectedLevel] = useState<HskStageId>('HSK1');
+  const [unlockedLevel, setUnlockedLevel] = useState<HskStageId>('HSK1');
+  const [vocabularyCounts, setVocabularyCounts] = useState<Record<HskStageId, number>>(() => Object.fromEntries(HSK_STAGES.map((stage) => [stage.id, 0])) as Record<HskStageId, number>);
+  const [arenaConfig, setArenaConfig] = useState<ArenaRoundConfig>(() => ({
+    id: 'HSK1', stageLabel: 'HSK 1', arenaTitle: 'Không gian võ đài',
+    arenaSubtitle: 'Hai võ sĩ · Một thử thách tri thức', arenaDescription: 'Sơ cấp · Làm quen',
+    backdropBlob: null, backdropFileName: '', updatedAt: Date.now(),
+  }));
+  const [currentMatch, setCurrentMatch] = useState(1);
+  const [playerMatchWins, setPlayerMatchWins] = useState(0);
+  const [npcMatchWins, setNpcMatchWins] = useState(0);
+  const [lastMatchWinner, setLastMatchWinner] = useState<'player' | 'npc'>('npc');
+  const [loadingBattle, setLoadingBattle] = useState(false);
+  const [setupMessage, setSetupMessage] = useState('');
   const currentQuestion = questions[questionIndex] ?? questionBank[0];
   const selectedPlayerCharacter = characters.find((character) => character.id === playerCharacterId) ?? null;
   const selectedNpcCharacter = characters.find((character) => character.id === npcCharacterId) ?? null;
   const playerModelUrl = useObjectUrl(selectedPlayerCharacter?.modelBlob);
   const npcModelUrl = useObjectUrl(selectedNpcCharacter?.modelBlob);
+  const arenaBackdropUrl = useObjectUrl(arenaConfig.backdropBlob);
   const battleAssetsReady = animationsLoadedFor.player === playerCharacterId
     && animationsLoadedFor.npc === npcCharacterId
     && (!selectedPlayerCharacter?.modelBlob || Boolean(playerModelUrl))
@@ -139,6 +188,17 @@ function App() {
 
   useEffect(() => {
     let active = true;
+    void Promise.all([getUnlockedLevel(), getVocabularyCounts()]).then(([level, counts]) => {
+      if (!active) return;
+      setUnlockedLevel(level);
+      setSelectedLevel(level);
+      setVocabularyCounts(counts);
+    }).catch(() => undefined);
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
     void listCharacters().then((savedCharacters) => {
       if (!active) return;
       setCharacters(savedCharacters);
@@ -150,28 +210,74 @@ function App() {
     return () => { active = false; };
   }, []);
 
-  const openCharacterManager = (returnScreen: 'player' | 'npc') => {
+  const openCharacterManager = (returnScreen: 'player' | 'npc' | 'round-manager') => {
     setManagerReturnScreen(returnScreen);
     setScreen('manager');
   };
 
-  const startBattle = () => {
-    setQuestions(shuffleQuestions());
-    setQuestionIndex(0);
-    setPlayerHp(100);
-    setNpcHp(100);
-    setScore(0);
-    setAnsweredIndex(null);
-    setFeedback(null);
-    setBattleOver(false);
-    setPaused(false);
-    setBattleAction(null);
-    battleSessionRef.current += 1;
-    setBattleSession((session) => session + 1);
-    setScreen('battle');
+  const launchMatch = async (matchNumber: number, resetSeries: boolean) => {
+    setLoadingBattle(true);
+    setSetupMessage('');
+    try {
+      const [savedVocabulary, nextArenaConfig] = await Promise.all([
+        listVocabularyForLevel(selectedLevel),
+        getArenaConfig(selectedLevel),
+      ]);
+      const sourceVocabulary: VocabularyEntry[] = savedVocabulary.length > 0
+        ? savedVocabulary
+        : selectedLevel === 'HSK1'
+          ? questionBank.map((question, index) => ({
+              id: 'default-hsk1-' + index,
+              levelId: 'HSK1' as HskStageId,
+              chinese: question.chinese,
+              pinyin: question.pinyin,
+              meaning: question.meaning,
+            }))
+          : [];
+      const generatedQuestions = buildQuestionsFromVocabulary(sourceVocabulary);
+      if (!generatedQuestions) {
+        setSetupMessage('Cấp ' + selectedLevel + ' chưa có đủ từ vựng. Hãy mở Quản lý cấp đấu và tải lên ít nhất 4 từ có nghĩa khác nhau.');
+        setScreen('language');
+        return;
+      }
+      setArenaConfig(nextArenaConfig);
+      setQuestions(generatedQuestions);
+      setQuestionIndex(0);
+      setPlayerHp(100);
+      setNpcHp(100);
+      setScore(0);
+      setAnsweredIndex(null);
+      setFeedback(null);
+      setBattleOver(false);
+      setPaused(false);
+      setBattleAction(null);
+      setCurrentMatch(matchNumber);
+      if (resetSeries) {
+        setPlayerMatchWins(0);
+        setNpcMatchWins(0);
+      }
+      battleSessionRef.current += 1;
+      setBattleSession((session) => session + 1);
+      setScreen('battle');
+    } catch (error) {
+      setSetupMessage(error instanceof Error ? error.message : 'Không thể chuẩn bị dữ liệu trận đấu.');
+      setScreen('language');
+    } finally {
+      setLoadingBattle(false);
+    }
   };
 
+  const startBattle = () => { void launchMatch(1, true); };
+  const startNextMatch = () => { void launchMatch(currentMatch + 1, false); };
+
   const finishBattle = useCallback((finalPlayerHp: number, finalNpcHp: number, finalScore: number) => {
+    const winner = finalPlayerHp > finalNpcHp
+      || (finalPlayerHp === finalNpcHp && finalScore >= 100)
+      ? 'player'
+      : 'npc';
+    setLastMatchWinner(winner);
+    setPlayerMatchWins((wins) => wins + (winner === 'player' ? 1 : 0));
+    setNpcMatchWins((wins) => wins + (winner === 'npc' ? 1 : 0));
     setBattleOver(true);
     setPaused(false);
     setPlayerHp(finalPlayerHp);
@@ -180,18 +286,59 @@ function App() {
     setScreen('result');
   }, []);
 
+  const advanceToNextLevel = async () => {
+    const currentIndex = HSK_STAGES.findIndex((stage) => stage.id === selectedLevel);
+    const nextStage = HSK_STAGES[currentIndex + 1];
+    if (!nextStage) {
+      setSetupMessage('Bạn đã hoàn thành toàn bộ các cấp HSK trong đấu trường!');
+      setScreen('language');
+      return;
+    }
+    await saveUnlockedLevel(nextStage.id);
+    setUnlockedLevel(nextStage.id);
+    setSelectedLevel(nextStage.id);
+    setPlayerMatchWins(0);
+    setNpcMatchWins(0);
+    setCurrentMatch(1);
+    setSetupMessage('Chúc mừng! Bạn đã mở khóa ' + nextStage.label + '.');
+    setScreen('language');
+  };
+
   return (
     <main className="game-shell">
       {screen === 'home' && <HomeScreen onStart={() => setScreen('tutorial')} />}
       {screen === 'tutorial' && <TutorialScreen onContinue={() => setScreen('player')} />}
       {screen === 'player' && <CharacterScreen type="player" characters={characters} selectedCharacterId={playerCharacterId} onSelect={setPlayerCharacterId} onManage={() => openCharacterManager('player')} onBack={() => setScreen('tutorial')} onContinue={() => setScreen('npc')} />}
       {screen === 'npc' && <CharacterScreen type="npc" characters={characters} selectedCharacterId={npcCharacterId} onSelect={setNpcCharacterId} onManage={() => openCharacterManager('npc')} onBack={() => setScreen('player')} onContinue={() => setScreen('language')} />}
-      {screen === 'language' && <LanguageScreen onBack={() => setScreen('npc')} onStart={startBattle} />}
+      {screen === 'language' && (
+        <LanguageScreen
+          onBack={() => setScreen('npc')}
+          onStart={startBattle}
+          loading={loadingBattle}
+          selectedLevel={selectedLevel}
+          onSelectLevel={(level) => { setSelectedLevel(level); setSetupMessage(''); }}
+          unlockedLevel={unlockedLevel}
+          vocabularyCounts={vocabularyCounts}
+          setupMessage={setupMessage}
+          onManageRounds={() => setScreen('round-manager')}
+        />
+      )}
+      {screen === 'round-manager' && (
+        <RoundManager
+          initialLevel={selectedLevel}
+          onManageCharacters={() => openCharacterManager('round-manager')}
+        />
+      )}
       {screen === 'manager' && <CharacterManager characters={characters} onCharactersChanged={setCharacters} onBack={() => setScreen(managerReturnScreen)} />}
       {screen === 'battle' && (
         <BattleScreen
           key={battleSession}
           assetsReady={battleAssetsReady}
+          arenaConfig={arenaConfig}
+          arenaBackdropUrl={arenaBackdropUrl}
+          matchNumber={currentMatch}
+          playerMatchWins={playerMatchWins}
+          npcMatchWins={npcMatchWins}
           question={currentQuestion}
           questionNumber={questionIndex + 1}
           totalQuestions={questions.length}
@@ -288,7 +435,20 @@ function App() {
         />
       )}
       {screen === 'result' && (
-        <ResultScreen won={npcHp <= 0} score={score} onPlayAgain={startBattle} />
+        <ResultScreen
+          won={lastMatchWinner === 'player'}
+          score={score}
+          levelLabel={arenaConfig.stageLabel}
+          matchNumber={currentMatch}
+          playerWins={playerMatchWins}
+          npcWins={npcMatchWins}
+          seriesComplete={playerMatchWins >= 2 || npcMatchWins >= 2 || currentMatch >= 3}
+          seriesWon={playerMatchWins >= 2}
+          nextLevelLabel={HSK_STAGES[HSK_STAGES.findIndex((stage) => stage.id === selectedLevel) + 1]?.label ?? null}
+          onNextMatch={startNextMatch}
+          onNextLevel={() => void advanceToNextLevel()}
+          onRetryLevel={startBattle}
+        />
       )}
     </main>
   );
@@ -330,6 +490,7 @@ function TutorialScreen({ onContinue }: { onContinue: () => void }) {
     ['Đáp đúng', 'Gây 10 sát thương lên NPC và tiếp tục thử thách.'],
     ['Đáp sai', 'Không gây sát thương. Hết giờ cũng được tính là sai.'],
     ['Phản công', 'NPC sẽ tự động trả lời đúng sau mỗi 10 giây và tấn công bạn.'],
+    ['03 lượt đấu', 'Thắng ít nhất 2 trong 3 lượt để mở khóa cấp HSK tiếp theo.'],
   ];
   return (
     <section className="dark-screen tutorial-screen">
@@ -343,7 +504,7 @@ function TutorialScreen({ onContinue }: { onContinue: () => void }) {
           <p>Hãy học cách vận hành trận đấu trước khi bước vào sân. Mỗi câu trả lời đúng sẽ đưa bạn đến gần chiến thắng hơn.</p>
         </div>
         <div className="rules-card">
-          <div className="card-heading"><span>Quy tắc trận đấu</span><span className="rule-count">4 điều</span></div>
+          <div className="card-heading"><span>Quy tắc trận đấu</span><span className="rule-count">5 điều</span></div>
           {rules.map(([title, description], index) => (
             <div className="rule-row" key={title}>
               <span className="rule-number">0{index + 1}</span>
@@ -402,19 +563,73 @@ function CharacterOption({ character, selected, onSelect }: { character: Charact
   return <button className={`character-option ${selected ? 'selected' : ''}`} onClick={onSelect}><div className="selection-check">{selected && <Check size={14} />}</div><div className="mini-portrait">{avatarUrl ? <img src={avatarUrl} alt={character.name} /> : <FileBox size={19} />}</div><div><strong>{character.name}</strong><span>{character.skeletonStatus === 'found' ? 'Có Skeleton' : 'Đứng yên an toàn'} · Đã xác nhận</span></div><ChevronRight size={19} className="selector-arrow" /></button>;
 }
 
-function LanguageScreen({ onBack, onStart }: { onBack: () => void; onStart: () => void }) {
+function LanguageScreen({
+  onBack, onStart, loading, selectedLevel, onSelectLevel, unlockedLevel, vocabularyCounts, setupMessage, onManageRounds,
+}: {
+  onBack: () => void;
+  onStart: () => void;
+  loading: boolean;
+  selectedLevel: HskStageId;
+  onSelectLevel: (level: HskStageId) => void;
+  unlockedLevel: HskStageId;
+  vocabularyCounts: Record<HskStageId, number>;
+  setupMessage: string;
+  onManageRounds: () => void;
+}) {
+  const unlockedIndex = HSK_STAGES.findIndex((stage) => stage.id === unlockedLevel);
+  const selectedCount = vocabularyCounts[selectedLevel] ?? 0;
+  const shownCount = selectedLevel === 'HSK1' && selectedCount === 0 ? questionBank.length : selectedCount;
+
   return (
-    <section className="dark-screen language-screen">
+    <section className="dark-screen language-screen hsk-setup-screen">
       <TopNav step="04 / 05" title="Thiết lập trận đấu" onBack={onBack} />
-      <div className="language-content">
-        <div className="language-copy"><div className="section-icon"><Languages size={23} /></div><p className="eyebrow warm">Sẵn sàng chưa?</p><h2>Ngôn ngữ của<br /><em>tri thức mới.</em></h2><p>Bạn sẽ học từ vựng tiếng Trung qua những câu hỏi ngắn, dễ nhớ và đầy thử thách.</p></div>
-        <div className="language-card">
-          <div className="language-card-title"><span>Cấu hình ngôn ngữ</span><LockKeyhole size={16} /></div>
-          <div className="language-field"><span>Ngôn ngữ giao diện</span><strong>Tiếng Việt</strong><Check size={17} /></div>
-          <div className="language-field"><span>Ngôn ngữ học</span><strong>中文 <small>Tiếng Trung</small></strong><Check size={17} /></div>
-          <div className="language-field"><span>Giải thích câu hỏi</span><strong>Tiếng Việt</strong><Check size={17} /></div>
-          <div className="language-tip"><Info size={17} /><span>Tất cả câu hỏi đều có pinyin và nghĩa tiếng Việt đi kèm.</span></div>
-          <button className="primary-button language-start" onClick={onStart}>Vào đấu trường <Swords size={17} /></button>
+      <div className="hsk-setup-layout">
+        <div className="hsk-setup-intro">
+          <div className="section-icon"><Languages size={23} /></div>
+          <p className="eyebrow warm">Hành trình chinh phục tiếng Trung</p>
+          <h2>Mỗi cấp đấu<br /><em>một thử thách mới.</em></h2>
+          <p>Chọn cấp HSK để gặp bộ từ vựng tương ứng. Mỗi cấp gồm tối đa 3 lượt; thắng 2 lượt sẽ mở khóa cấp tiếp theo.</p>
+          <div className="hsk-rules-strip">
+            <div><strong>03</strong><span>LƯỢT ĐẤU</span></div>
+            <div><strong>02</strong><span>LƯỢT ĐỂ THẮNG</span></div>
+            <div><strong>07</strong><span>CẤP HSK</span></div>
+          </div>
+        </div>
+
+        <div className="hsk-setup-card">
+          <div className="language-card-title"><span>CHỌN CẤP ĐẤU</span><LockKeyhole size={16} /></div>
+          <div className="hsk-stage-grid">
+            {HSK_STAGES.map((stage, index) => {
+              const locked = index > unlockedIndex;
+              const count = vocabularyCounts[stage.id] ?? 0;
+              const isFallback = stage.id === 'HSK1' && count === 0;
+              return (
+                <button
+                  key={stage.id}
+                  className={selectedLevel === stage.id ? 'hsk-stage-card selected' : 'hsk-stage-card'}
+                  disabled={locked}
+                  onClick={() => onSelectLevel(stage.id)}
+                >
+                  <span className="hsk-stage-card-top">{String(index + 1).padStart(2, '0')}</span>
+                  <strong>{stage.label}</strong>
+                  <small>{stage.description}</small>
+                  <span className="hsk-stage-card-count">{isFallback ? '20 từ mẫu' : count + ' từ'}</span>
+                  {locked && <span className="hsk-stage-lock"><LockKeyhole size={12} /> Chưa mở khóa</span>}
+                  {!locked && selectedLevel === stage.id && <span className="hsk-stage-selected"><Check size={12} /> Đang chọn</span>}
+                </button>
+              );
+            })}
+          </div>
+          <div className="hsk-selected-info">
+            <div><span>BỘ TỪ VỰNG ĐƯỢC DÙNG</span><strong>{HSK_STAGES.find((stage) => stage.id === selectedLevel)?.label} · {shownCount} từ</strong></div>
+            <button className="arena-secondary-button" onClick={onManageRounds}><Settings2 size={15} /> Tùy chỉnh võ đài & từ vựng</button>
+          </div>
+          <div className="language-tip"><Info size={17} /><span>Mỗi câu được lấy ngẫu nhiên trong bộ từ của cấp đã chọn. Cần ít nhất 4 nghĩa khác nhau để tạo đáp án.</span></div>
+          {setupMessage && <div className="hsk-setup-message" role="status">{setupMessage}</div>}
+          <button className="primary-button language-start" onClick={onStart} disabled={loading}>
+            {loading ? 'Đang chuẩn bị cấp đấu...' : 'Bắt đầu cấp ' + selectedLevel}
+            <Swords size={17} />
+          </button>
         </div>
       </div>
       <div className="language-motif"><span>中</span><span>文</span><span>学</span></div>
@@ -424,6 +639,11 @@ function LanguageScreen({ onBack, onStart }: { onBack: () => void; onStart: () =
 
 type BattleScreenProps = {
   assetsReady: boolean;
+  arenaConfig: ArenaRoundConfig;
+  arenaBackdropUrl: string | null;
+  matchNumber: number;
+  playerMatchWins: number;
+  npcMatchWins: number;
   question: Question;
   questionNumber: number;
   totalQuestions: number;
@@ -450,7 +670,7 @@ type BattleScreenProps = {
 
 const roundSeconds = 10;
 
-function BattleScreen({ assetsReady, question, questionNumber, totalQuestions, playerHp, npcHp, score, answeredIndex, feedback, battleOver, paused, onTogglePause, onRestart, onBackHome, battleAction, playerAnimations, npcAnimations, onAnswer, onTimeout, playerModelUrl, npcModelUrl, playerCharacterName, npcCharacterName }: BattleScreenProps) {
+function BattleScreen({ assetsReady, arenaConfig, arenaBackdropUrl, matchNumber, playerMatchWins, npcMatchWins, question, questionNumber, totalQuestions, playerHp, npcHp, score, answeredIndex, feedback, battleOver, paused, onTogglePause, onRestart, onBackHome, battleAction, playerAnimations, npcAnimations, onAnswer, onTimeout, playerModelUrl, npcModelUrl, playerCharacterName, npcCharacterName }: BattleScreenProps) {
   const [modelStatus, setModelStatus] = useState('Mô hình đã chọn sẽ xuất hiện nguyên trạng trong võ đài.');
   const handleModelStatus = useCallback((status: string) => setModelStatus(status), []);
   const [timeLeft, setTimeLeft] = useState(roundSeconds);
@@ -487,14 +707,14 @@ function BattleScreen({ assetsReady, question, questionNumber, totalQuestions, p
   return (
     <section className="battle-3d-screen">
       {assetsReady ? (
-        <ArenaScene playerModelUrl={playerModelUrl} npcModelUrl={npcModelUrl} onModelStatus={handleModelStatus} onIntroComplete={() => setIntroComplete(true)} paused={paused} battleAction={battleAction} playerAnimations={playerAnimations} npcAnimations={npcAnimations} />
+        <ArenaScene playerModelUrl={playerModelUrl} npcModelUrl={npcModelUrl} backdropUrl={arenaBackdropUrl} onModelStatus={handleModelStatus} onIntroComplete={() => setIntroComplete(true)} paused={paused} battleAction={battleAction} playerAnimations={playerAnimations} npcAnimations={npcAnimations} />
       ) : (
-        <div className="arena-assets-loading">ĐANG CHUẨN BỊ VÕ SĨ...</div>
+        <div className="arena-assets-loading" style={arenaBackdropUrl ? { backgroundImage: `linear-gradient(rgba(15,24,19,.18), rgba(15,24,19,.38)), url("${arenaBackdropUrl}")` } : undefined}>ĐANG CHUẨN BỊ VÕ SĨ...</div>
       )}
       <div className="arena-vignette" />
       <header className="battle-header arena-header">
         <div className="battle-brand"><div className="brand-seal small"><Swords size={17} /></div><span>ĐẤU TRƯỜNG <b>NGÔN NGỮ</b></span></div>
-        <div className="round-pill"><span className="live-dot" /> VÕ ĐÀI 3D <span className="round-divider" /> GIAI ĐOẠN 01</div>
+        <div className="round-pill"><span className="live-dot" /> {arenaConfig.stageLabel} <span className="round-divider" /> LƯỢT {matchNumber}/3</div>
         <div className="arena-header-right">
           <div className="score-pill"><Target size={16} /> <strong>{String(score).padStart(3, '0')}</strong><span>ĐIỂM</span></div>
           <div className="arena-battle-actions">
@@ -530,9 +750,9 @@ function BattleScreen({ assetsReady, question, questionNumber, totalQuestions, p
           </div>
         </div>
       </header>
-      <div className="arena-fighter-hud arena-player-hud"><span>CHIẾN BINH</span><strong>{playerCharacterName}</strong><div className="arena-hp-track"><i style={{ width: `${playerHp}%` }} /></div><small>HP {playerHp} / 100</small></div>
-      <div className="arena-fighter-hud arena-npc-hud"><span>ĐỐI THỦ</span><strong>{npcCharacterName}</strong><div className="arena-hp-track npc"><i style={{ width: `${npcHp}%` }} /></div><small>HP {npcHp} / 100</small></div>
-      <div className="arena-stage-badge"><span>GIAI ĐOẠN 1</span><strong>Không gian võ đài</strong><small>Hai mô hình 3D đang đứng đối diện</small></div>
+      <div className="arena-fighter-hud arena-player-hud"><span>CHIẾN BINH · {playerMatchWins} THẮNG</span><strong>{playerCharacterName}</strong><div className="arena-hp-track"><i style={{ width: `${playerHp}%` }} /></div><small>HP {playerHp} / 100</small></div>
+      <div className="arena-fighter-hud arena-npc-hud"><span>ĐỐI THỦ · {npcMatchWins} THẮNG</span><strong>{npcCharacterName}</strong><div className="arena-hp-track npc"><i style={{ width: `${npcHp}%` }} /></div><small>HP {npcHp} / 100</small></div>
+      <div className="arena-stage-badge"><span>{arenaConfig.stageLabel.toUpperCase()} · LƯỢT {matchNumber}/3</span><strong>{arenaConfig.arenaTitle}</strong><small>{arenaConfig.arenaSubtitle}</small><small>{arenaConfig.arenaDescription}</small></div>
       <aside className="arena-model-panel">
         <div className="arena-panel-title"><span>NHÂN VẬT TRONG VÕ ĐÀI</span><Shield size={15} /></div>
         <p>{modelStatus}</p>
@@ -621,17 +841,55 @@ function BattleScreen({ assetsReady, question, questionNumber, totalQuestions, p
 }
 
 
-function ResultScreen({ won, score, onPlayAgain }: { won: boolean; score: number; onPlayAgain: () => void }) {
+function ResultScreen({
+  won, score, levelLabel, matchNumber, playerWins, npcWins, seriesComplete, seriesWon,
+  nextLevelLabel, onNextMatch, onNextLevel, onRetryLevel,
+}: {
+  won: boolean;
+  score: number;
+  levelLabel: string;
+  matchNumber: number;
+  playerWins: number;
+  npcWins: number;
+  seriesComplete: boolean;
+  seriesWon: boolean;
+  nextLevelLabel: string | null;
+  onNextMatch: () => void;
+  onNextLevel: () => void;
+  onRetryLevel: () => void;
+}) {
+  const title = seriesComplete
+    ? seriesWon ? 'Chinh phục\nthành công!' : 'Đối thủ\nchiếm ưu thế.'
+    : won ? 'Thắng lượt\nđấu này!' : 'Lượt đấu\nchưa thành công.';
+  const description = seriesComplete
+    ? seriesWon
+      ? 'Bạn đã thắng 2 trong tối đa 3 lượt và hoàn thành ' + levelLabel + '.'
+      : 'Bạn chưa đạt 2 chiến thắng trong 3 lượt. Hãy ôn lại từ vựng rồi thử sức lần nữa.'
+    : 'Tỉ số hiện tại được giữ lại. Hãy tiếp tục lượt tiếp theo để quyết định cấp đấu.';
   return (
-    <section className={`result-screen ${won ? 'result-win' : 'result-lose'}`} style={{ backgroundImage: `url("${villageImage}")` }}>
+    <section className={`result-screen ${won || seriesWon ? 'result-win' : 'result-lose'}`} style={{ backgroundImage: `url("${villageImage}")` }}>
       <div className="result-overlay" />
-      <div className="result-card">
-        <div className="result-icon">{won ? <Trophy size={34} /> : <Shield size={34} />}</div>
-        <p className="eyebrow warm">{won ? 'Chiến thắng vang dội' : 'Trận đấu kết thúc'}</p>
-        <h2>{won ? <>Ngôi làng được<br /><em>bảo vệ!</em></> : <>Hãy luyện tập<br /><em>thêm một chút.</em></>}</h2>
-        <p>{won ? 'Mỗi từ vựng là một bước tiến. Bạn đã chứng minh trí nhớ của mình.' : 'Đừng nản lòng. Mỗi lần thử lại là một lần bạn ghi nhớ thêm.'}</p>
-        <div className="result-score"><span>ĐIỂM SỐ</span><strong>{String(score).padStart(3, '0')}</strong></div>
-        <button className="primary-button" onClick={onPlayAgain}><RotateCcw size={17} /> Chơi lại từ đầu</button>
+      <div className="result-card tournament-result-card">
+        <div className="result-icon">{seriesComplete && seriesWon ? <Trophy size={34} /> : won ? <Swords size={34} /> : <Shield size={34} />}</div>
+        <p className="eyebrow warm">{levelLabel} · LƯỢT {matchNumber}/3</p>
+        <h2>{title.split('\n').map((line, index) => <span key={line}>{index > 0 && <br />}<em>{line}</em></span>)}</h2>
+        <p>{description}</p>
+        <div className="tournament-scoreboard">
+          <div><span>BẠN</span><strong>{playerWins}</strong><small>lượt thắng</small></div>
+          <div className="tournament-score-divider">—</div>
+          <div><span>ĐỐI THỦ</span><strong>{npcWins}</strong><small>lượt thắng</small></div>
+        </div>
+        <div className="result-score"><span>ĐIỂM LƯỢT NÀY</span><strong>{String(score).padStart(3, '0')}</strong></div>
+        {!seriesComplete ? (
+          <button className="primary-button" onClick={onNextMatch}>Bắt đầu lượt {matchNumber + 1} <ArrowRight size={17} /></button>
+        ) : seriesWon ? (
+          <button className="primary-button" onClick={onNextLevel}>
+            {nextLevelLabel ? 'Mở khóa ' + nextLevelLabel : 'Hoàn thành hành trình'}
+            <ChevronRight size={17} />
+          </button>
+        ) : (
+          <button className="primary-button" onClick={onRetryLevel}><RotateCcw size={17} /> Thử lại cấp {levelLabel}</button>
+        )}
       </div>
     </section>
   );

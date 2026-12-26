@@ -1,5 +1,5 @@
 import { Component, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Canvas, useFrame } from '@react-three/fiber';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { useGLTF } from '@react-three/drei';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js';
@@ -8,6 +8,21 @@ import { checkClipAgainstSkeleton } from '@/lib/animationBinding';
 import type { AnimationRecord } from '@/lib/animationStorage';
 import type { AnimationSlotId } from '@/lib/animationSlots';
 import * as THREE from 'three';
+
+function ResponsiveArenaCamera() {
+  const { camera, size } = useThree();
+
+  useEffect(() => {
+    if (!(camera instanceof THREE.PerspectiveCamera)) return;
+    const portrait = size.width / Math.max(size.height, 1) < 0.82;
+    camera.fov = portrait ? 76 : 35;
+    camera.position.set(0, portrait ? 5.3 : 5.55, portrait ? 8.7 : 9.55);
+    camera.lookAt(0, 1.75, 0);
+    camera.updateProjectionMatrix();
+  }, [camera, size.width, size.height]);
+
+  return null;
+}
 
 type FighterSide = 'player' | 'npc';
 
@@ -33,7 +48,8 @@ function applyNeutralGuardPoseToBones(
     .replace(/^mixamorig:?/i, '')
     .replace(/[^a-z0-9]/gi, '')
     .toLowerCase();
-  const byName = new Map(bindPose.map((entry) => [normalize(entry.bone.name), entry]));
+  const byName = new Map<string, (typeof bindPose)[number]>();
+  for (const entry of bindPose) byName.set(normalize(entry.bone.name), entry);
   const pick = (aliases: string[]) => aliases
     .map((alias) => byName.get(alias))
     .find((entry): entry is (typeof bindPose)[number] => Boolean(entry));
@@ -148,6 +164,7 @@ type BattleAction = { id: number; attacker: FighterSide; attackerSlot: Animation
 type ArenaSceneProps = {
   playerModelUrl: string | null;
   npcModelUrl: string | null;
+  backdropUrl?: string | null;
   onModelStatus: (status: string) => void;
   onIntroComplete: () => void;
   paused: boolean;
@@ -177,7 +194,7 @@ type ModelBoundaryProps = {
 
 type ModelBoundaryState = { hasError: boolean };
 
-export function ArenaScene({ playerModelUrl, npcModelUrl, onModelStatus, onIntroComplete, paused, battleAction, playerAnimations, npcAnimations }: ArenaSceneProps) {
+export function ArenaScene({ playerModelUrl, npcModelUrl, backdropUrl, onModelStatus, onIntroComplete, paused, battleAction, playerAnimations, npcAnimations }: ArenaSceneProps) {
   const introCompletions = useRef(new Set<FighterSide>());
   const handleFighterIntroComplete = useCallback((side: FighterSide) => {
     if (introCompletions.current.has(side)) return;
@@ -185,7 +202,7 @@ export function ArenaScene({ playerModelUrl, npcModelUrl, onModelStatus, onIntro
     if (introCompletions.current.size === 2) onIntroComplete();
   }, [onIntroComplete]);
   return (
-    <div className="arena-canvas-shell">
+    <div className="arena-canvas-shell" style={backdropUrl ? { backgroundImage: `url("${backdropUrl}")` } : undefined}>
       <Canvas
         shadows
         dpr={[1.25, 2]}
@@ -200,6 +217,7 @@ export function ArenaScene({ playerModelUrl, npcModelUrl, onModelStatus, onIntro
           }
         }}
       >
+        <ResponsiveArenaCamera />
         <ambientLight intensity={0.94} color="#fff4e3" />
         <hemisphereLight intensity={1.08} color="#f1f2df" groundColor="#766348" />
         {/* const ARENA_CAMERA_POLISH = 'front-fill-rim-v1';: softer frontal fill and a subtle warm rim make uploaded materials read more clearly. */}
