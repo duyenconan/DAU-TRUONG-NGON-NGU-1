@@ -46,8 +46,8 @@ type Question = {
   correctIndex: number;
 };
 
-const villageImage = '/越南乡村庭院与荷塘晨光.png';
-const characterImage = '/Thiet_ke_nhan_vat_Tieu_Nguyet_ao_dai_trang.png';
+const villageImage = '/village-courtyard.png';
+const characterImage = '/character-ao-dai.png';
 
 const questionBank: Question[] = [
   { chinese: '你好', pinyin: 'nǐ hǎo', meaning: 'Xin chào', options: ['Tạm biệt', 'Xin chào', 'Cảm ơn', 'Xin lỗi'], correctIndex: 1 },
